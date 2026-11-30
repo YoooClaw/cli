@@ -21,6 +21,10 @@ Select people, companies, products, acronyms, and industry terms whose exact spe
 
 ## Change the dictionary
 
+When suggesting or adding terms, check each term separately. A term containing any non-ASCII character can have up to 15 Unicode code points, including spaces. An ASCII-only term can have up to 50 characters including spaces, and up to 7 whitespace-separated segments. Repeated spaces count toward length but do not create extra segments.
+
+If a term exceeds a limit, identify it and suggest splitting it into meaningful terms or using a shorter form found in the source. The CLI checks the entire batch before adding any terms. After a preflight error, correct the flagged term and retry the batch.
+
 | Intent | Command | Result |
 | --- | --- | --- |
 | Add terms | `yoooclaw voice hotwords add "Sail" "North Star" --format json` | Adding an existing term also counts as success. |

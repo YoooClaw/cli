@@ -81,6 +81,68 @@ func TestVoiceHotwordRejectsInvalidInputsBeforeWriting(t *testing.T) {
 	}
 }
 
+func TestVoiceHotwordAddPreflight(t *testing.T) {
+	serveHotwords(t, func(http.ResponseWriter, *http.Request) { t.Error("preflight sent an HTTP request") })
+	for _, tc := range []struct {
+		name, word string
+		want       []string
+	}{
+		{"mixed", strings.Repeat("a", 15) + "中", []string{"16 个字符", "最多允许 15"}},
+		{"combining mark", strings.Repeat("a", 14) + "e\u0301", []string{"16 个字符", "最多允许 15"}},
+		{"ASCII length including spaces", strings.Repeat("a", 49) + " b", []string{"51 个字符（上限 50）"}},
+		{"ASCII segments", "a b c d e f g h", []string{"8 个片段（上限 7）"}},
+		{"both ASCII limits", strings.Repeat("a", 37) + " b c d e f g h", []string{"51 个字符（上限 50）", "8 个片段（上限 7）"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, code := execCLI(t, "voice", "hotwords", "add", "有效词", tc.word)
+			var reply struct {
+				Error struct{ Code, Message, Hint string }
+			}
+			if err := json.Unmarshal([]byte(out), &reply); err != nil {
+				t.Fatal(err)
+			}
+			if code == 0 || reply.Error.Code != "YOOOCLAW_INVALID_ARGUMENT" ||
+				!strings.Contains(reply.Error.Message, tc.word) ||
+				!strings.Contains(reply.Error.Hint, "拆分") || !strings.Contains(reply.Error.Hint, "精简") {
+				t.Fatal(out)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(reply.Error.Message, want) {
+					t.Fatalf("missing %q in %s", want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestVoiceHotwordAddBoundariesAndLegacyDelete(t *testing.T) {
+	var received []string
+	serveHotwords(t, func(w http.ResponseWriter, r *http.Request) {
+		var op struct{ Text string }
+		if err := json.NewDecoder(r.Body).Decode(&op); err != nil {
+			t.Error(err)
+		}
+		received = append(received, op.Text)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	terms := []string{
+		strings.Repeat("a", 14) + "🦊",            // 15 code points
+		"甲 a b c d e f g",                        // 15 code points, 8 segments, mixed script
+		strings.Repeat("a", 38) + " b c d e f g", // 50 ASCII characters, 7 segments
+		"  a  b c d e f  g ",                     // repeated spaces do not add segments
+	}
+	out, code := execCLI(t, append([]string{"voice", "hotwords", "add"}, terms...)...)
+	if code != 0 || !reflect.DeepEqual(received, terms) {
+		t.Fatalf("received %q: %s", received, out)
+	}
+	legacy := strings.Repeat("旧", 16)
+	received = nil
+	out, code = execCLI(t, "voice", "hotwords", "delete", legacy)
+	if code != 0 || !reflect.DeepEqual(received, []string{legacy}) {
+		t.Fatalf("legacy delete received %q: %s", received, out)
+	}
+}
+
 func TestVoiceHotwordBatchReportsEachOutcome(t *testing.T) {
 	var seen []string
 	serveHotwords(t, func(w http.ResponseWriter, r *http.Request) {
