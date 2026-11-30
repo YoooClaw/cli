@@ -87,8 +87,8 @@ func TestVoiceHotwordAddPreflight(t *testing.T) {
 		name, word string
 		want       []string
 	}{
-		{"mixed", strings.Repeat("a", 15) + "中", []string{"16 个字符", "最多允许 15"}},
-		{"combining mark", strings.Repeat("a", 14) + "e\u0301", []string{"16 个字符", "最多允许 15"}},
+		{"mixed", strings.Repeat("a", 15) + "中", []string{"16 个 Unicode 码点", "最多允许 15"}},
+		{"combining mark", strings.Repeat("a", 14) + "e\u0301", []string{"16 个 Unicode 码点", "最多允许 15"}},
 		{"ASCII length including spaces", strings.Repeat("a", 49) + " b", []string{"51 个字符（上限 50）"}},
 		{"ASCII segments", "a b c d e f g h", []string{"8 个片段（上限 7）"}},
 		{"both ASCII limits", strings.Repeat("a", 37) + " b c d e f g h", []string{"51 个字符（上限 50）", "8 个片段（上限 7）"}},
@@ -139,9 +139,9 @@ func TestVoiceHotwordBatchAddSkipsInvalidTerms(t *testing.T) {
 	out, code := execCLI(t, append([]string{"voice", "hotwords", "add"}, terms...)...)
 	var reply struct {
 		Error struct {
-			Message    string
-			HTTPStatus int `json:"http_status"`
-			Results    []struct {
+			Message, Hint string
+			HTTPStatus    int `json:"http_status"`
+			Results       []struct {
 				Text, Status string
 				Error        struct{ Message, Hint string }
 			}
@@ -152,13 +152,15 @@ func TestVoiceHotwordBatchAddSkipsInvalidTerms(t *testing.T) {
 	}
 	if code == 0 || reply.Error.HTTPStatus != 503 || len(reply.Error.Results) != len(terms) ||
 		!strings.Contains(reply.Error.Message, "2 个成功，7 个出错，1 个因中断未尝试") ||
+		!strings.Contains(reply.Error.Message, `提交热词 "服务中断" 时中断，热词服务返回 HTTP 503`) ||
+		!strings.Contains(reply.Error.Hint, "核对该词是否已生效") ||
 		!reflect.DeepEqual(submitted, []string{"星桥", "冲突", "拒绝", "云舟", "服务中断"}) {
 		t.Fatalf("submitted %q: %s", submitted, out)
 	}
 	want := []struct{ status, cause, hint string }{
 		{"error", "空白", "移除空白项"},
 		{"ok", "", ""},
-		{"error", "16 个字符", "拆分"},
+		{"error", "16 个 Unicode 码点", "拆分"},
 		{"error", "word conflict", "核对"},
 		{"error", "invalid character", "重试该词"},
 		{"error", "8 个片段", "精简"},
@@ -172,6 +174,47 @@ func TestVoiceHotwordBatchAddSkipsInvalidTerms(t *testing.T) {
 			!strings.Contains(row.Error.Message, want[i].cause) || !strings.Contains(row.Error.Hint, want[i].hint) {
 			t.Fatalf("unexpected result for %q: %+v", terms[i], row)
 		}
+	}
+}
+
+func TestVoiceHotwordBatchAddExplainsHTTPInterruption(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		hint   string
+	}{
+		{http.StatusBadRequest, "核对请求参数"},
+		{http.StatusUnauthorized, "核对默认 Key"},
+		{http.StatusNotFound, "热词接口路由"},
+		{http.StatusTooManyRequests, "稍后重试"},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			requests := 0
+			serveHotwords(t, func(w http.ResponseWriter, _ *http.Request) {
+				requests++
+				http.Error(w, `{"detail":"service detail"}`, tc.status)
+			})
+			out, code := execCLI(t, "voice", "hotwords", "add", "首词", "后续词")
+			var reply struct {
+				Error struct {
+					Message, Hint string
+					HTTPStatus    int `json:"http_status"`
+					Results       []struct {
+						Status string
+						Error  struct{ Message, Hint string }
+					}
+				}
+			}
+			if err := json.Unmarshal([]byte(out), &reply); err != nil {
+				t.Fatal(err)
+			}
+			e := reply.Error
+			if code == 0 || requests != 1 || e.HTTPStatus != tc.status || len(e.Results) != 2 ||
+				e.Results[0].Status != "error" || e.Results[1].Status != "not_attempted" ||
+				!strings.Contains(e.Message, "首词") || !strings.Contains(e.Message, "service detail") ||
+				!strings.Contains(e.Hint, tc.hint) || e.Hint != e.Results[0].Error.Hint {
+				t.Fatal(out)
+			}
+		})
 	}
 }
 

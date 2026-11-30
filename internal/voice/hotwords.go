@@ -70,7 +70,16 @@ func (c HotwordClient) Mutate(ctx context.Context, action, text string) *errs.Er
 		case errs.CodeConfigInvalid:
 			requestErr.WithHint("请用 yoooclaw env show 核对服务地址，修正配置后重试。")
 		case errs.CodeNetworkError:
-			requestErr.WithHint("请在服务恢复后先用 yoooclaw voice hotwords list 核对该词是否已生效，再决定是否重试。")
+			switch requestErr.Details["http_status"] {
+			case http.StatusBadRequest:
+				requestErr.WithHint("请按服务端返回的原因核对请求参数，再重试。")
+			case http.StatusNotFound:
+				requestErr.WithHint("请用 yoooclaw env show 核对服务地址，并确认该环境已配置热词接口路由。")
+			case http.StatusTooManyRequests:
+				requestErr.WithHint("热词请求受到限流，请稍后重试。")
+			default:
+				requestErr.WithHint("请在服务恢复后先用 yoooclaw voice hotwords list 核对该词是否已生效，再决定是否重试。")
+			}
 		}
 		return requestErr
 	}

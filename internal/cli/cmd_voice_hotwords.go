@@ -52,7 +52,7 @@ func newVoiceHotwordsCmd() *cobra.Command {
 		Short: "添加一个或多个热词",
 		Args:  cobra.MinimumNArgs(1),
 		RunE:  run(voiceHotwordMutate),
-		Long: fmt.Sprintf("按原文添加热词。含非 ASCII 字符的词最多 %d 个字符。纯 ASCII 词最多 %d 个字符，且最多 %d 个空白分隔的片段。空格也计入字符数。\n批量添加时跳过空白或超限的词，继续提交其余词条。结束后一次返回逐词结果和纠正提示。超限词可拆分或精简后单独重试。重复添加已有词也返回成功。\n\n",
+		Long: fmt.Sprintf("按原文添加热词。含非 ASCII 字符的词最多 %d 个 Unicode 码点（含空格）。纯 ASCII 词最多 %d 个字符（含空格），且最多 %d 个空白分隔的片段。\n批量添加时跳过空白或超限的词，继续提交其余词条。结束后一次返回逐词结果和纠正提示。超限词可拆分或精简后单独重试。重复添加已有词也返回成功。\n\n",
 			hotwordNonASCIIMaxChars, hotwordASCIIMaxChars, hotwordASCIIMaxSegments) + hotwordBatchHelp,
 		Example: `  yoooclaw voice hotwords add "星桥" "YoooClaw Capture"`,
 	}
@@ -104,7 +104,7 @@ func validateNewHotword(word string) *errs.Error {
 	}
 	if strings.ContainsFunc(word, func(r rune) bool { return r >= utf8.RuneSelf }) {
 		if count := utf8.RuneCountInString(word); count > hotwordNonASCIIMaxChars {
-			return errs.Newf(errs.CodeInvalidArgument, "热词 %q 含非 ASCII 字符，共 %d 个字符，最多允许 %d 个。", word, count, hotwordNonASCIIMaxChars).WithHint(hint)
+			return errs.Newf(errs.CodeInvalidArgument, "热词 %q 含非 ASCII 字符，共 %d 个 Unicode 码点，最多允许 %d 个。", word, count, hotwordNonASCIIMaxChars).WithHint(hint)
 		}
 		return nil
 	}
@@ -134,15 +134,15 @@ func voiceHotwordMutate(ctx *clictx.Context, cmd *cobra.Command, words []string)
 	client := voiceHotwordClient(ctx)
 	results := make([]any, 0, len(words))
 	var batchErr *errs.Error
-	var stopped bool
+	stopIndex := -1
 	var succeeded, notAttempted int
-	for _, word := range words {
+	for i, word := range words {
 		var failure *errs.Error
 		if action == "add" {
 			failure = validateNewHotword(word)
 		}
 		if failure == nil {
-			if stopped {
+			if stopIndex >= 0 {
 				results = append(results, map[string]any{"text": word, "status": "not_attempted"})
 				notAttempted++
 				continue
@@ -155,15 +155,22 @@ func voiceHotwordMutate(ctx *clictx.Context, cmd *cobra.Command, words []string)
 			continue
 		}
 		results = append(results, map[string]any{"text": word, "status": "error", "error": failure.Payload()})
-		if !stopped {
+		if stopIndex < 0 {
 			batchErr = failure
-			stopped = failure.Code != errs.CodeInvalidArgument && failure.Code != errs.CodeAlreadyExists
+			if failure.Code != errs.CodeInvalidArgument && failure.Code != errs.CodeAlreadyExists {
+				stopIndex = i
+			}
 		}
 	}
 	if batchErr != nil {
 		if action == "add" && len(words) > 1 {
-			batchErr.Message = fmt.Sprintf("批量添加热词已结束，%d 个成功，%d 个出错，%d 个因中断未尝试。", succeeded, len(words)-succeeded-notAttempted, notAttempted)
-			batchErr.WithHint("请查看 results 中每个出错词的原因和改正提示，仅重试需要处理的词条。")
+			summary := fmt.Sprintf("批量添加热词已结束，%d 个成功，%d 个出错，%d 个因中断未尝试。", succeeded, len(words)-succeeded-notAttempted, notAttempted)
+			if stopIndex >= 0 {
+				summary += fmt.Sprintf("提交热词 %q 时中断，%s", words[stopIndex], batchErr.Message)
+			} else {
+				batchErr.WithHint("请查看 results 中每个出错词的原因和改正提示，仅重试需要处理的词条。")
+			}
+			batchErr.Message = summary
 		}
 		batchErr.Details["results"] = results
 		return nil, batchErr
