@@ -152,7 +152,7 @@ func TestVoiceHotwordBatchAddSkipsInvalidTerms(t *testing.T) {
 	}
 	if code == 0 || reply.Error.HTTPStatus != 503 || len(reply.Error.Results) != len(terms) ||
 		!strings.Contains(reply.Error.Message, "2 个成功，7 个出错，1 个因中断未尝试") ||
-		!strings.Contains(reply.Error.Message, `提交热词 "服务中断" 时中断，热词服务返回 HTTP 503`) ||
+		!strings.Contains(reply.Error.Message, `处理热词 "服务中断" 时中断，热词服务返回 HTTP 503`) ||
 		!strings.Contains(reply.Error.Hint, "核对该词是否已生效") ||
 		!reflect.DeepEqual(submitted, []string{"星桥", "冲突", "拒绝", "云舟", "服务中断"}) {
 		t.Fatalf("submitted %q: %s", submitted, out)

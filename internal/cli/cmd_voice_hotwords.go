@@ -166,7 +166,7 @@ func voiceHotwordMutate(ctx *clictx.Context, cmd *cobra.Command, words []string)
 		if action == "add" && len(words) > 1 {
 			summary := fmt.Sprintf("批量添加热词已结束，%d 个成功，%d 个出错，%d 个因中断未尝试。", succeeded, len(words)-succeeded-notAttempted, notAttempted)
 			if stopIndex >= 0 {
-				summary += fmt.Sprintf("提交热词 %q 时中断，%s", words[stopIndex], batchErr.Message)
+				summary += fmt.Sprintf("处理热词 %q 时中断，%s", words[stopIndex], batchErr.Message)
 			} else {
 				batchErr.WithHint("请查看 results 中每个出错词的原因和改正提示，仅重试需要处理的词条。")
 			}
