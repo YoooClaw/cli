@@ -52,7 +52,7 @@ func newVoiceHotwordsCmd() *cobra.Command {
 		Short: "添加一个或多个热词",
 		Args:  cobra.MinimumNArgs(1),
 		RunE:  run(voiceHotwordMutate),
-		Long: fmt.Sprintf("按原文添加热词。含非 ASCII 字符的词最多 %d 个字符。纯 ASCII 词最多 %d 个字符，且最多 %d 个空白分隔的片段。空格也计入字符数。\n批量添加会先检查整批词条，如有超限，请拆分或精简后重试。重复添加已有词也返回成功。\n\n",
+		Long: fmt.Sprintf("按原文添加热词。含非 ASCII 字符的词最多 %d 个字符。纯 ASCII 词最多 %d 个字符，且最多 %d 个空白分隔的片段。空格也计入字符数。\n批量添加时跳过空白或超限的词，继续提交其余词条。结束后一次返回逐词结果和纠正提示。超限词可拆分或精简后单独重试。重复添加已有词也返回成功。\n\n",
 			hotwordNonASCIIMaxChars, hotwordASCIIMaxChars, hotwordASCIIMaxSegments) + hotwordBatchHelp,
 		Example: `  yoooclaw voice hotwords add "星桥" "YoooClaw Capture"`,
 	}
@@ -99,29 +99,34 @@ func voiceHotwordList(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any,
 
 func validateNewHotword(word string) *errs.Error {
 	const hint = "请将该词拆分为多个独立热词，或精简后重试。"
+	if strings.TrimSpace(word) == "" {
+		return errs.New(errs.CodeInvalidArgument, "热词不能为空或全为空白").WithHint("请移除空白项，或填写实际的词文本。")
+	}
 	if strings.ContainsFunc(word, func(r rune) bool { return r >= utf8.RuneSelf }) {
 		if count := utf8.RuneCountInString(word); count > hotwordNonASCIIMaxChars {
 			return errs.Newf(errs.CodeInvalidArgument, "热词 %q 含非 ASCII 字符，共 %d 个字符，最多允许 %d 个。", word, count, hotwordNonASCIIMaxChars).WithHint(hint)
 		}
 		return nil
 	}
-	segments := len(strings.Fields(word))
-	if len(word) > hotwordASCIIMaxChars || segments > hotwordASCIIMaxSegments {
-		return errs.Newf(errs.CodeInvalidArgument, "纯 ASCII 热词 %q 超出新增限制，共 %d 个字符（上限 %d），%d 个片段（上限 %d）。",
-			word, len(word), hotwordASCIIMaxChars, segments, hotwordASCIIMaxSegments).WithHint(hint)
+	var violations []string
+	if len(word) > hotwordASCIIMaxChars {
+		violations = append(violations, fmt.Sprintf("%d 个字符（上限 %d）", len(word), hotwordASCIIMaxChars))
+	}
+	if segments := len(strings.Fields(word)); segments > hotwordASCIIMaxSegments {
+		violations = append(violations, fmt.Sprintf("%d 个片段（上限 %d）", segments, hotwordASCIIMaxSegments))
+	}
+	if len(violations) > 0 {
+		return errs.Newf(errs.CodeInvalidArgument, "纯 ASCII 热词 %q 超出新增限制，共 %s。", word, strings.Join(violations, "，")).WithHint(hint)
 	}
 	return nil
 }
 
 func voiceHotwordMutate(ctx *clictx.Context, cmd *cobra.Command, words []string) (any, error) {
 	action := cmd.Name()
-	for _, word := range words {
-		if strings.TrimSpace(word) == "" {
-			return nil, errs.New(errs.CodeInvalidArgument, "热词不能为空或全为空白")
-		}
-		if action == "add" {
-			if err := validateNewHotword(word); err != nil {
-				return nil, err
+	if action == "delete" {
+		for _, word := range words {
+			if strings.TrimSpace(word) == "" {
+				return nil, errs.New(errs.CodeInvalidArgument, "热词不能为空或全为空白")
 			}
 		}
 	}
@@ -129,23 +134,37 @@ func voiceHotwordMutate(ctx *clictx.Context, cmd *cobra.Command, words []string)
 	client := voiceHotwordClient(ctx)
 	results := make([]any, 0, len(words))
 	var batchErr *errs.Error
-	for i, word := range words {
-		failure := client.Mutate(cmd.Context(), action, word)
+	var stopped bool
+	var succeeded, notAttempted int
+	for _, word := range words {
+		var failure *errs.Error
+		if action == "add" {
+			failure = validateNewHotword(word)
+		}
+		if failure == nil {
+			if stopped {
+				results = append(results, map[string]any{"text": word, "status": "not_attempted"})
+				notAttempted++
+				continue
+			}
+			failure = client.Mutate(cmd.Context(), action, word)
+		}
 		if failure == nil {
 			results = append(results, map[string]any{"text": word, "status": "ok"})
+			succeeded++
 			continue
 		}
-		batchErr = failure
 		results = append(results, map[string]any{"text": word, "status": "error", "error": failure.Payload()})
-		if failure.Code == errs.CodeInvalidArgument || failure.Code == errs.CodeAlreadyExists {
-			continue
+		if !stopped {
+			batchErr = failure
+			stopped = failure.Code != errs.CodeInvalidArgument && failure.Code != errs.CodeAlreadyExists
 		}
-		for _, pending := range words[i+1:] {
-			results = append(results, map[string]any{"text": pending, "status": "not_attempted"})
-		}
-		break
 	}
 	if batchErr != nil {
+		if action == "add" && len(words) > 1 {
+			batchErr.Message = fmt.Sprintf("批量添加热词已结束，%d 个成功，%d 个出错，%d 个因中断未尝试。", succeeded, len(words)-succeeded-notAttempted, notAttempted)
+			batchErr.WithHint("请查看 results 中每个出错词的原因和改正提示，仅重试需要处理的词条。")
+		}
 		batchErr.Details["results"] = results
 		return nil, batchErr
 	}

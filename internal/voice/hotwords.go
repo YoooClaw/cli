@@ -60,6 +60,18 @@ func (c HotwordClient) Mutate(ctx context.Context, action, text string) *errs.Er
 	}
 	resp, requestErr := c.request(ctx, http.MethodPost, "", bytes.NewReader(body), http.StatusNoContent)
 	if requestErr != nil {
+		switch requestErr.Code {
+		case errs.CodeAlreadyExists:
+			requestErr.WithHint("请用 yoooclaw voice hotwords list 核对已有词的原文和首尾空格，再处理冲突词条。")
+		case errs.CodeInvalidArgument:
+			requestErr.WithHint("请按服务端返回的原因核对词文本或词库容量，再重试该词。")
+		case errs.CodeCredentialMissing:
+			requestErr.WithHint("用 yoooclaw auth set-api-key - 配置当前测试或生产环境的默认 Key，再重试。")
+		case errs.CodeConfigInvalid:
+			requestErr.WithHint("请用 yoooclaw env show 核对服务地址，修正配置后重试。")
+		case errs.CodeNetworkError:
+			requestErr.WithHint("请在服务恢复后先用 yoooclaw voice hotwords list 核对该词是否已生效，再决定是否重试。")
+		}
 		return requestErr
 	}
 	resp.Body.Close()

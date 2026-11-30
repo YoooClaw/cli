@@ -23,11 +23,11 @@ Select people, companies, products, acronyms, and industry terms whose exact spe
 
 When suggesting or adding terms, check each term separately. A term containing any non-ASCII character can have up to 15 Unicode code points, including spaces. An ASCII-only term can have up to 50 characters including spaces, and up to 7 whitespace-separated segments. Repeated spaces count toward length but do not create extra segments.
 
-If a term exceeds a limit, identify it and suggest splitting it into meaningful terms or using a shorter form found in the source. The CLI checks the entire batch before adding any terms. After a preflight error, correct the flagged term and retry the batch.
+For an explicit batch add, pass the requested terms together to `add`. It skips invalid terms and continues after term-specific server errors. For an overlong term, suggest a meaningful split or a shorter form found in the source.
 
 | Intent | Command | Result |
 | --- | --- | --- |
 | Add terms | `yoooclaw voice hotwords add "Sail" "North Star" --format json` | Adding an existing term also counts as success. |
 | Remove terms | `yoooclaw voice hotwords delete "Sail" "North Star" --format json` | A term that is already absent also counts as success. |
 
-Pass each term as one argument. The CLI submits each term in order, so a failed batch can include successful writes. Read `results` on success or `error.results` on partial failure and report which terms were `ok`, `error`, or `not_attempted`. If the connection drops, check the affected terms with `list` before retrying.
+Pass each term as one argument. Read `results` on success or `error.results` on a nonzero exit. Send one report listing successful terms, then group failed terms by cause and give the correction from each group's error message and hint. Include any terms skipped during your own selection because they exceeded a limit. Identify `not_attempted` terms separately when an account or service issue stopped submissions. Retry only corrected or outstanding terms. If a write lost its response, check that term with `list` before retrying.
