@@ -34,6 +34,7 @@ type cursor struct {
 	BeforeDate    string            `json:"beforeDate,omitempty"`
 	IndexRevision string            `json:"indexRevision,omitempty"`
 	NextIndex     int               `json:"nextIndex,omitempty"`
+	VoiceDays     []voicePosition   `json:"voiceDays,omitempty"`
 }
 type request struct {
 	cursor

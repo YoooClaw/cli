@@ -11,12 +11,13 @@ import (
 var errBudget = errors.New("scan budget reached")
 
 type lineReader struct {
-	ctx       context.Context
-	f         *os.File
-	end       int64
-	remaining *int
-	base      int64
-	block     []byte
+	ctx         context.Context
+	f           *os.File
+	end         int64
+	remaining   *int
+	onOversized func(prefix []byte)
+	base        int64
+	block       []byte
 }
 type line struct {
 	raw             []byte
@@ -144,6 +145,9 @@ func (r *lineReader) next(c cursor) (line, cursor, error) {
 		}
 		scanned += int64(len(part))
 		if scanned > LineLimit {
+			if !oversized && r.onOversized != nil {
+				r.onOversized(raw)
+			}
 			oversized = true
 			raw = nil
 		}

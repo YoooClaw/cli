@@ -103,11 +103,14 @@ func TestSummaryAllCategoriesDailyCountsAndLatest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	put(t, s, "voice-history", date+".jsonl", []byte(
+		`{"voice_id":"v-late","started_at":"2026-10-22T14:30:00+08:00","ended_at":"2026-10-22T14:30:03+08:00","timezone_offset_min":480,"duration_ms":3000,"platform":"macos","app_id":"com.apple.Notes","app_name":"Notes","window_title":"笔记","text":"最新口述","language":"zh","char_count":4,"result_status":"success"}`+"\n"+
+			`{"voice_id":"v-early","started_at":"2026-10-22T09:15:00+08:00","ended_at":"2026-10-22T09:15:02+08:00","timezone_offset_min":480,"duration_ms":2000,"platform":"windows","app_id":"Code.exe","app_name":"Code","window_title":null,"text":"较早口述","language":"zh","char_count":4,"result_status":"success"}`+"\n"))
 	out := getSummary(t, s, stores, url.Values{"date": {date}})
-	if out.Partial || len(out.Assets) != 8 {
+	if out.Partial || len(out.Assets) != 9 {
 		t.Fatalf("all categories: %+v", out)
 	}
-	for kind, count := range map[string]int64{"notifications": 200, "locations": 3, "calendars": 2, "reminders": 2, "web-pages": 2, "recordings": 2} {
+	for kind, count := range map[string]int64{"notifications": 200, "locations": 3, "calendars": 2, "reminders": 2, "web-pages": 2, "recordings": 2, "voice-history": 2} {
 		r := out.Assets[kind]
 		if r.Count == nil || *r.Count != count || r.Latest == nil || r.Status != "ok" {
 			t.Fatalf("%s: %+v", kind, r)
@@ -115,7 +118,8 @@ func TestSummaryAllCategoriesDailyCountsAndLatest(t *testing.T) {
 	}
 	if str(out.Assets["notifications"].Latest.Data, "content") != "199" || str(out.Assets["locations"].Latest.Data, "address") != "latest" ||
 		str(out.Assets["calendars"].Latest.Data, "title") != "last" || str(out.Assets["reminders"].Latest.Data, "title") != "last" ||
-		str(out.Assets["web-pages"].Latest.Data, "title") != "1" || str(out.Assets["recordings"].Latest.Data, "name") != "1" {
+		str(out.Assets["web-pages"].Latest.Data, "title") != "1" || str(out.Assets["recordings"].Latest.Data, "name") != "1" ||
+		str(out.Assets["voice-history"].Latest.Data, "voiceId") != "v-late" || out.Assets["voice-history"].LatestBy != "startedAt" {
 		t.Fatal("latest followed storage order instead of category timestamps")
 	}
 	health := out.Assets["health-data"]

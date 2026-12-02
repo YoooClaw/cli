@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"path/filepath"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -142,12 +144,61 @@ func project(kind string, m map[string]any, id, date string) (Item, bool) {
 		for _, key := range []string{"id", "calendarName", "location", "description"} {
 			d[key] = optionalString(m, key)
 		}
+	case "voice-history":
+		start, end := stamp(m["started_at"]), stamp(m["ended_at"])
+		duration := numeric(m["duration_ms"])
+		charCount := numeric(m["char_count"])
+		text, textOK := m["text"].(string)
+		if start == nil || end == nil || duration == nil || charCount == nil || !textOK {
+			return Item{}, false
+		}
+		durVal, durErr := duration.(json.Number).Int64()
+		charVal, charErr := charCount.(json.Number).Int64()
+		if durErr != nil || durVal < 0 || charErr != nil || charVal < 0 {
+			return Item{}, false
+		}
+		voiceID := voiceRecordID(m)
+		if voiceID == "" {
+			return Item{}, false
+		}
+		d = map[string]any{
+			"voiceId":           voiceID,
+			"startedAt":         start,
+			"endedAt":           end,
+			"timezoneOffsetMin": numeric(m["timezone_offset_min"]),
+			"durationMs":        duration,
+			"platform":          optionalString(m, "platform"),
+			"appId":             optionalString(m, "app_id"),
+			"appName":           optionalString(m, "app_name"),
+			"windowTitle":       optionalString(m, "window_title"),
+			"text":              text,
+			"language":          optionalString(m, "language"),
+			"charCount":         charCount,
+			"resultStatus":      optionalString(m, "result_status"),
+		}
 	}
 	it := item(id, date, d)
 	caps := map[string]int{"title": 512, "appName": 512, "appDisplayName": 512, "senderName": 512, "conversationName": 512,
-		"calendarName": 512, "content": 8192, "description": 8192, "address": 1024, "poi": 1024, "location": 1024, "deviceType": 1024}
+		"calendarName": 512, "windowTitle": 512, "appId": 512, "content": 8192, "description": 8192, "text": 8192,
+		"address": 1024, "poi": 1024, "location": 1024, "deviceType": 1024}
 	boundItem(&it, caps, ItemLimit)
 	return it, true
+}
+
+func voiceRecordID(m map[string]any) string {
+	if id := strings.TrimSpace(str(m, "voice_id")); id != "" {
+		return id
+	}
+	relPath := strings.TrimSpace(str(m, "audio_rel_path"))
+	if relPath == "" {
+		return ""
+	}
+	base := filepath.Base(filepath.Clean(relPath))
+	stem := strings.TrimSpace(strings.TrimSuffix(base, filepath.Ext(base)))
+	if stem == "." || stem == ".." {
+		return ""
+	}
+	return stem
 }
 
 func trimField(it *Item, key string, n int) {

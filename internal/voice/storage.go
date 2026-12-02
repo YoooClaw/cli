@@ -65,6 +65,19 @@ func NewStorage(dir string) *Storage {
 	}
 }
 
+// HistoryDir 返回每日 JSONL 历史目录路径（voice/audio-jsonl）。
+func (s *Storage) HistoryDir() string {
+	return s.historyDir
+}
+
+// WithReadView 在写锁下协调只读资产快照获取，避免与并发追加混读。
+// 回调内不得调用其他 Storage 方法，且需自行关闭打开的句柄。
+func (s *Storage) WithReadView(read func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return read()
+}
+
 type storedHistoryItem struct {
 	VoiceID           string  `json:"voice_id"`
 	StartedAt         string  `json:"started_at"`
