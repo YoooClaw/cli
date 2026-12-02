@@ -20,6 +20,7 @@ import (
 	"github.com/YoooClaw/cli/internal/recording"
 	"github.com/YoooClaw/cli/internal/relay"
 	"github.com/YoooClaw/cli/internal/reminders"
+	"github.com/YoooClaw/cli/internal/voice"
 )
 
 // newTestServer 构造一个最小可用的 server（无 relay、token 可配）。
@@ -43,6 +44,7 @@ func newTestServer(t *testing.T, token string) (*server, *httptest.Server) {
 		calendarStorage:   calendar.NewStorage(p.Calendars),
 		reminderStorage:   reminders.NewStorage(p.Reminders),
 		healthDataStorage: healthdata.NewStorage(p.HealthData),
+		voiceStorage:      voice.NewStorage(p.Voice),
 		token:             token,
 		ignored:           map[string]bool{"com.spam.app": true},
 		bind:              "127.0.0.1",
