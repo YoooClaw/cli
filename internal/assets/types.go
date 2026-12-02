@@ -28,7 +28,7 @@ const (
 
 var limits = map[string][2]int{
 	"notifications": {50, 100}, "locations": {50, 100}, "calendars": {50, 100},
-	"health-data": {7, 14}, "web-pages": {20, 50},
+	"health-data": {7, 14}, "web-pages": {20, 50}, "voice-history": {50, 100},
 }
 
 func Supported(kind string) bool { _, ok := limits[kind]; return ok }
@@ -99,14 +99,16 @@ type fileIdentity struct {
 }
 
 type Service struct {
-	profile  string
-	sources  map[string]Source
-	key      [32]byte
-	boot     string
-	now      func() time.Time
-	mu       sync.Mutex
-	files    map[string]fileIdentity
-	sequence uint64
+	profile     string
+	sources     map[string]Source
+	key         [32]byte
+	boot        string
+	now         func() time.Time
+	mu          sync.Mutex
+	files       map[string]fileIdentity
+	sequence    uint64
+	voiceMu     sync.Mutex
+	voiceOrders []*voiceOrder
 }
 
 func New(profile string, sources map[string]Source) *Service {
@@ -130,14 +132,16 @@ type page struct {
 func newPage() *page {
 	return &page{Response: Response{OK: true, Items: []Item{}, Warnings: []Warning{}}, bytes: envelopeReserve}
 }
-func (p *page) warn(code string) {
+func (p *page) warn(code string) { p.addWarning(code, 1) }
+
+func (p *page) addWarning(code string, count int) {
 	for i := range p.Warnings {
 		if p.Warnings[i].Code == code {
-			p.Warnings[i].Count++
+			p.Warnings[i].Count += count
 			return
 		}
 	}
-	p.Warnings = append(p.Warnings, Warning{Code: code, Count: 1})
+	p.Warnings = append(p.Warnings, Warning{Code: code, Count: count})
 }
 func (p *page) add(it Item) bool {
 	raw, _ := json.Marshal(it)
@@ -162,6 +166,8 @@ func (s *Service) Read(ctx context.Context, kind string, values url.Values) (Res
 		err = s.readHealth(ctx, req, p)
 	case "web-pages":
 		err = s.readWeb(ctx, req, p)
+	case "voice-history":
+		err = s.readVoice(ctx, req, p)
 	default:
 		err = s.readLines(ctx, req, p)
 	}

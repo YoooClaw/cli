@@ -75,7 +75,7 @@ func TestAssetsSummaryHTTPGETAndClientBridge(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := decodeSummaryHTTP(t, resp.StatusCode, resp.Header, raw)
-		if out.Partial || len(out.Assets) != 8 || *out.Assets["notifications"].Count != 125 || *out.Assets["recordings"].Count != 3 ||
+		if out.Partial || len(out.Assets) != 9 || *out.Assets["notifications"].Count != 125 || *out.Assets["recordings"].Count != 3 ||
 			out.Assets["health-data"].Count != nil || *out.Assets["health-data"].Latest.StorageDate != "2026-10-16" {
 			t.Fatalf("summary categories: %+v", out)
 		}
@@ -86,7 +86,7 @@ func TestAssetsSummaryHTTPGETAndClientBridge(t *testing.T) {
 		}
 	}
 	logs, err := os.ReadFile(s.logger.logFile)
-	if err != nil || !strings.Contains(string(logs), "assets.summary status=200 date=2026-10-22 categories=8 partial=false") {
+	if err != nil || !strings.Contains(string(logs), "assets.summary status=200 date=2026-10-22 categories=9 partial=false") {
 		t.Fatal("missing completed summary response log")
 	}
 	if strings.Contains(string(logs), `"content":"body"`) {
@@ -279,7 +279,7 @@ func TestAssetsSummaryWiresCaptureStore(t *testing.T) {
 	w := assetHTTP(s, "GET", "/assets/summary?date=2026-10-22", "gateway-secret")
 	out := decodeSummaryHTTP(t, w.Code, w.Header(), w.Body.Bytes())
 	hardware := out.Assets["recordings"]
-	if out.Partial || len(out.Assets) != 8 || hardware.Error != nil || hardware.Count == nil || *hardware.Count != 3 {
+	if out.Partial || len(out.Assets) != 9 || hardware.Error != nil || hardware.Count == nil || *hardware.Count != 3 {
 		t.Fatalf("default hardware category: %+v", out)
 	}
 	r := out.Assets["capture-recordings"]

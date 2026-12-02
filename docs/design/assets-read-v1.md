@@ -1,7 +1,7 @@
 # 资产读取接口 V1
 
-本实现新增五类只读 HTTP 接口，复用 daemon 的鉴权、日志及 Relay HTTP 转发。
-录音继续使用原来的 `POST /gateway/recordings.list`，口述历史没有新增接口。
+资产列表提供只读 HTTP 接口，复用 daemon 的鉴权、日志及 Relay HTTP 转发。
+录音继续使用原来的 `POST /gateway/recordings.list`。
 客户端负责分组与展示；读取接口不聚合通知、不计算停留时长、不汇总健康指标。
 
 通知存储层另有可重建的[每日数量与最新记录索引](notification-daily-stats.md)，
@@ -20,6 +20,7 @@ iOS 最小列表页已完成源码接入与隔离测试，尚未构建或发布�
 | /assets/calendars | 50 | 100 | 当天的一次日程展示 |
 | /assets/health-data | 7 | 14 | 健康日指标及睡眠摘要 |
 | /assets/web-pages | 20 | 50 | 当前 URL 索引项 |
+| /assets/voice-history | 50 | 100 | 原始口述记录 |
 
 所有接口接受可选的 `limit`、`cursor`。limit 必须为十进制正整数，
 超过最大值返回 400，不自动截断。cursor 最长 4096 个 ASCII 字符，空串等同省略。
@@ -28,7 +29,7 @@ iOS 最小列表页已完成源码接入与隔离测试，尚未构建或发布�
 
 ### 客户端 messageBridge 兼容
 
-现有 `POST /api/message/messageBridge/send` 仅向 CLI 转发 POST，因此五条资产路由
+现有 `POST /api/message/messageBridge/send` 仅向 CLI 转发 POST，因此资产列表路由
 及睡眠详情路由同时接受只读信封 `{"method":"GET","body":null}`。外层请求为
 `{"path":"/assets/notifications?limit=50","payload":"{\"method\":\"GET\",\"body\":null}"}`，
 继续使用当前登录鉴权与 `X-Api-Key-Id` 选路。所有分页参数放在 path 的 query 中，
@@ -47,6 +48,11 @@ forward 读取不早于 anchorDate 的日期文件，日期升序、文件内正
 backward 读取不晚于 anchorDate 的日期文件，日期降序、文件内倒序。
 后续请求可以省略这三个参数，重复提供时必须与 cursor 中的已解析值一致。
 时区只影响默认起点，不重分组已保存的日程。
+
+口述列表按 `startedAt` 代表的实际时间从新到旧排列，相同时间按 `voiceId` 降序。
+采集设备时区不同的记录可以跨日期文件交错出现；`storageDate` 仍是采集地日期。
+进入分页快照后，该文件后续追加的口述在刷新首页时可见。每页最多返回一个采集日期的记录；
+首次为大文件建立排序索引可能返回带 `SCAN_BUDGET_REACHED` 的空页，沿 `nextCursor` 继续即可。
 
 ## 返回结构
 

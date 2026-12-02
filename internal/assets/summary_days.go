@@ -130,8 +130,11 @@ func (s *Service) summaryDay(ctx context.Context, q summaryQuery, kind string, r
 			} else {
 				*r.Count++
 				field := "timestamp"
-				if kind == "calendars" {
+				switch kind {
+				case "calendars":
 					field = "startAt"
+				case "voice-history":
+					field = "started_at"
 				}
 				at, _ := time.Parse(time.RFC3339Nano, str(obj, field))
 				newest = summaryLatest(r, it, at, newest)

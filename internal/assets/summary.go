@@ -13,10 +13,10 @@ import (
 	"github.com/YoooClaw/cli/internal/reminders"
 )
 
-// Eight latest items leave 32 KiB for envelopes, warnings and metadata.
-const SummaryLatestLimit = 28 << 10
+// Nine latest items leave 40 KiB for envelopes, warnings and metadata.
+const SummaryLatestLimit = 24 << 10
 
-var summaryKinds = []string{"notifications", "locations", "calendars", "reminders", "web-pages", "recordings", "capture-recordings", "health-data"}
+var summaryKinds = []string{"notifications", "locations", "calendars", "reminders", "web-pages", "recordings", "capture-recordings", "health-data", "voice-history"}
 
 type SummaryResult struct {
 	Status   string    `json:"status"`
@@ -87,7 +87,7 @@ func (s *Service) summaryQuery(values url.Values) (summaryQuery, *Error) {
 
 func emptySummary(kind string) SummaryResult {
 	count := int64(0)
-	by := map[string]string{"notifications": "timestamp", "locations": "timestamp", "calendars": "startAt", "reminders": "due", "web-pages": "capturedAt", "recordings": "created_at", "capture-recordings": "created_at", "health-data": "date"}
+	by := map[string]string{"notifications": "timestamp", "locations": "timestamp", "calendars": "startAt", "reminders": "due", "web-pages": "capturedAt", "recordings": "created_at", "capture-recordings": "created_at", "health-data": "date", "voice-history": "startedAt"}
 	r := SummaryResult{Status: "ok", Count: &count, LatestBy: by[kind], Warnings: []Warning{}}
 	if kind == "health-data" {
 		r.Count = nil
@@ -117,7 +117,7 @@ func (s *Service) ReadSummary(ctx context.Context, values url.Values, stores Sum
 			switch kind {
 			case "notifications":
 				e = s.summaryNotifications(ctx, q, stores.Notifications, &r)
-			case "locations", "calendars":
+			case "locations", "calendars", "voice-history":
 				e = s.summaryDay(ctx, q, kind, &r)
 			case "reminders":
 				e = s.summaryReminders(ctx, q, stores.Reminders, &r)
@@ -135,7 +135,7 @@ func (s *Service) ReadSummary(ctx context.Context, values url.Values, stores Sum
 			if e != nil {
 				r.Status, r.Error, r.Count, r.Latest = "error", e, nil, nil
 			} else if r.Latest != nil {
-				boundItem(r.Latest, map[string]int{"title": 512, "name": 512, "content": 8192, "description": 8192}, SummaryLatestLimit)
+				boundItem(r.Latest, map[string]int{"title": 512, "name": 512, "appName": 512, "windowTitle": 512, "content": 8192, "description": 8192, "text": 8192}, SummaryLatestLimit)
 			}
 			results[i] = r
 		})
