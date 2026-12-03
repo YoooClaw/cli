@@ -24,13 +24,14 @@ type Payload struct {
 
 // IngestResult 是单次批量口述上报的统计回执。
 type IngestResult struct {
-	OK           bool     `json:"ok"`
-	Received     int      `json:"received"`
-	Ingested     int      `json:"ingested"`
-	Deduped      int      `json:"deduped"`
-	Invalid      int      `json:"invalid"`
-	Failed       int      `json:"failed"`
-	ChangedDates []string `json:"-"`
+	OK                 bool     `json:"ok"`
+	Received           int      `json:"received"`
+	Ingested           int      `json:"ingested"`
+	Deduped            int      `json:"deduped"`
+	Invalid            int      `json:"invalid"`
+	Failed             int      `json:"failed"`
+	SkippedHistoryDays int      `json:"skippedHistoryDays,omitempty"`
+	ChangedDates       []string `json:"-"`
 }
 
 type appendFile interface {
@@ -44,19 +45,22 @@ type appendFile interface {
 // Storage 负责向 profile/voice/audio-jsonl/YYYY-MM-DD.jsonl 串行追加口述历史，
 // 并按 voice_id 做幂等去重，确保与 Repository 读取契约完全一致。
 type Storage struct {
-	hashSeed   maphash.Seed
-	historyDir string
-	mu         sync.Mutex
-	seenByDate map[string]*dayIDCache
-	openAppend func(path string) (appendFile, error)
+	hashSeed    maphash.Seed
+	historyDir  string
+	ingestMu    sync.Mutex   // Serializes daemon uploads and owns the ID cache.
+	viewMu      sync.RWMutex // Protects only opening a snapshot or committing a day file.
+	openHistory func(string) (*os.File, error)
+	seenByDate  map[string]*dayIDCache
+	openAppend  func(path string) (appendFile, error)
 }
 
 // NewStorage 构造口述历史写入存储；dir 为 profile 的 voice 根目录。
 func NewStorage(dir string) *Storage {
 	return &Storage{
-		hashSeed:   maphash.MakeSeed(),
-		historyDir: filepath.Join(dir, historyDirName),
-		seenByDate: map[string]*dayIDCache{},
+		hashSeed:    maphash.MakeSeed(),
+		openHistory: os.Open,
+		historyDir:  filepath.Join(dir, historyDirName),
+		seenByDate:  map[string]*dayIDCache{},
 	}
 }
 
@@ -65,11 +69,11 @@ func (s *Storage) HistoryDir() string {
 	return s.historyDir
 }
 
-// WithReadView 在写锁下协调只读资产快照获取，避免与并发追加混读。
+// WithReadView 在读锁内取得资产快照，与日文件提交互斥，可与历史查重扫描并行。
 // 回调内不得调用其他 Storage 方法，且需自行关闭打开的句柄。
 func (s *Storage) WithReadView(read func() error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.viewMu.RLock()
+	defer s.viewMu.RUnlock()
 	return read()
 }
 
@@ -183,9 +187,6 @@ func (s *Storage) Ingest(items []json.RawMessage) IngestResult {
 		return result
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	unique := make([]parsedIngestItem, 0, len(items))
 	copies := make(map[string]int)
 	for _, raw := range items {
@@ -203,12 +204,16 @@ func (s *Storage) Ingest(items []json.RawMessage) IngestResult {
 	if len(unique) == 0 {
 		return result
 	}
+	s.ingestMu.Lock()
+	defer s.ingestMu.Unlock()
 	existing, err := s.findHistoryIDs(copies)
 	if err != nil {
 		result.OK = false
 		result.Failed = len(items) - result.Invalid
 		return result
 	}
+
+	result.SkippedHistoryDays = len(existing.unavailable)
 
 	type dayBatch struct {
 		newItems []storedHistoryItem
@@ -220,6 +225,10 @@ func (s *Storage) Ingest(items []json.RawMessage) IngestResult {
 		date, found := existing.dates[id]
 		if !found {
 			date = parsed.date
+			if existing.unavailable[date] {
+				result.Failed += copies[id]
+				continue
+			}
 		}
 		batch := days[date]
 		if batch == nil {
@@ -255,6 +264,9 @@ func (s *Storage) dayPath(date string) string {
 // Capture can append through a different file handle. Never truncate shared history.
 // A retry must sync even a duplicate before acknowledging a previously failed write.
 func (s *Storage) appendDayLocked(date string, items []storedHistoryItem, before os.FileInfo) error {
+	if before == nil && len(items) == 0 {
+		return os.ErrNotExist
+	}
 	var buf bytes.Buffer
 	for _, item := range items {
 		encoded, err := json.Marshal(item)
@@ -266,6 +278,8 @@ func (s *Storage) appendDayLocked(date string, items []storedHistoryItem, before
 	}
 	lines := buf.Bytes()
 
+	s.viewMu.Lock()
+	defer s.viewMu.Unlock()
 	if err := fsutil.EnsureDir(s.historyDir, fsutil.DirMode); err != nil {
 		return err
 	}
