@@ -378,5 +378,5 @@ info "已打开的 Agent 会话请重新加载 Skills 或新建会话，以读�
 
 case ":${PATH:-}:" in
   *:"${CLI%/*}":*) ;;
-  *) warn "当前 PATH 不含 ${CLI%/*}；请使用完整路径 $CLI，或在 Agent runner 启动环境中配置 PATH 后重启对应进程；--modify-path 仅配置 shell 启动文件" ;;
+  *) warn "当前 PATH 不含 ${CLI%/*}；请使用完整路径 ${CLI}，或在 Agent runner 启动环境中配置 PATH 后重启对应进程；--modify-path 仅配置 shell 启动文件" ;;
 esac

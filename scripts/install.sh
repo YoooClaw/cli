@@ -82,7 +82,7 @@ uname_m=$(uname -m)
 case "$uname_s" in
   Darwin) OS="darwin" ;;
   Linux)  OS="linux"  ;;
-  *) err "暂不支持的操作系统: $uname_s（一阶段仅 darwin/linux，windows 走 npm i -g @yoooclaw/cli）" ;;
+  *) err "暂不支持的操作系统: ${uname_s}（一阶段仅 darwin/linux，windows 走 npm i -g @yoooclaw/cli）" ;;
 esac
 
 case "$uname_m" in
@@ -239,7 +239,7 @@ cleanup() {
     warn "安装未完成，正在恢复更新前运行的 CLI daemon…"
     for recovery_profile in $STOPPED_PROFILES; do
       "$recovery_cli" --profile "$recovery_profile" daemon start >/dev/null 2>&1 \
-        || warn "无法自动恢复 profile $recovery_profile；请运行 yoooclaw --profile $recovery_profile daemon start"
+        || warn "无法自动恢复 profile ${recovery_profile}；请运行 yoooclaw --profile $recovery_profile daemon start"
     done
   fi
   exit "$cleanup_status"
