@@ -3,10 +3,12 @@ package voice
 import (
 	"bytes"
 	"encoding/json"
+	"hash/maphash"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,17 +33,10 @@ type IngestResult struct {
 	ChangedDates []string `json:"-"`
 }
 
-type dayIDCache struct {
-	size    int64
-	modTime int64
-	ids     map[string]struct{}
-}
-
 type appendFile interface {
 	Stat() (os.FileInfo, error)
 	ReadAt(b []byte, off int64) (int, error)
 	Write(b []byte) (int, error)
-	Truncate(size int64) error
 	Sync() error
 	Close() error
 }
@@ -49,7 +44,7 @@ type appendFile interface {
 // Storage 负责向 profile/voice/audio-jsonl/YYYY-MM-DD.jsonl 串行追加口述历史，
 // 并按 voice_id 做幂等去重，确保与 Repository 读取契约完全一致。
 type Storage struct {
-	dir        string
+	hashSeed   maphash.Seed
 	historyDir string
 	mu         sync.Mutex
 	seenByDate map[string]*dayIDCache
@@ -59,7 +54,7 @@ type Storage struct {
 // NewStorage 构造口述历史写入存储；dir 为 profile 的 voice 根目录。
 func NewStorage(dir string) *Storage {
 	return &Storage{
-		dir:        dir,
+		hashSeed:   maphash.MakeSeed(),
 		historyDir: filepath.Join(dir, historyDirName),
 		seenByDate: map[string]*dayIDCache{},
 	}
@@ -140,7 +135,7 @@ func parseIngestItem(raw json.RawMessage) (parsedIngestItem, bool) {
 	if err != nil {
 		return parsedIngestItem{}, false
 	}
-	if _, err := time.Parse(time.RFC3339Nano, endedAt); err != nil {
+	if ended, err := time.Parse(time.RFC3339Nano, endedAt); err != nil || ended.Before(started) {
 		return parsedIngestItem{}, false
 	}
 	tzOffset := *in.TimezoneOffsetMin
@@ -191,55 +186,64 @@ func (s *Storage) Ingest(items []json.RawMessage) IngestResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	grouped := map[string][]storedHistoryItem{}
-	dateOrder := make([]string, 0, 4)
-	batchSeen := map[string]map[string]struct{}{}
-
+	unique := make([]parsedIngestItem, 0, len(items))
+	copies := make(map[string]int)
 	for _, raw := range items {
 		parsed, ok := parseIngestItem(raw)
 		if !ok {
 			result.Invalid++
 			continue
 		}
-		existing, err := s.loadDayIDsLocked(parsed.date)
-		if err != nil {
-			result.Failed++
-			continue
+		id := parsed.item.VoiceID
+		if copies[id] == 0 {
+			unique = append(unique, parsed)
 		}
-		if _, dup := existing[parsed.item.VoiceID]; dup {
-			result.Deduped++
-			continue
-		}
-		inBatch := batchSeen[parsed.date]
-		if inBatch == nil {
-			inBatch = map[string]struct{}{}
-			batchSeen[parsed.date] = inBatch
-		}
-		if _, dup := inBatch[parsed.item.VoiceID]; dup {
-			result.Deduped++
-			continue
-		}
-		inBatch[parsed.item.VoiceID] = struct{}{}
-		if _, exists := grouped[parsed.date]; !exists {
-			dateOrder = append(dateOrder, parsed.date)
-		}
-		grouped[parsed.date] = append(grouped[parsed.date], parsed.item)
+		copies[id]++
+	}
+	if len(unique) == 0 {
+		return result
+	}
+	existing, err := s.findHistoryIDs(copies)
+	if err != nil {
+		result.OK = false
+		result.Failed = len(items) - result.Invalid
+		return result
 	}
 
-	sort.Strings(dateOrder)
-	for _, date := range dateOrder {
-		pending := grouped[date]
-		committed, err := s.appendDayLocked(date, pending)
-		if err != nil {
-			result.Failed += len(pending)
+	type dayBatch struct {
+		newItems []storedHistoryItem
+		count    int
+	}
+	days := make(map[string]*dayBatch)
+	for _, parsed := range unique {
+		id := parsed.item.VoiceID
+		date, found := existing.dates[id]
+		if !found {
+			date = parsed.date
+		}
+		batch := days[date]
+		if batch == nil {
+			batch = &dayBatch{}
+			days[date] = batch
+		}
+		batch.count += copies[id]
+		if !found {
+			batch.newItems = append(batch.newItems, parsed.item)
+		}
+	}
+
+	for _, date := range slices.Sorted(maps.Keys(days)) {
+		batch := days[date]
+		if err := s.appendDayLocked(date, batch.newItems, existing.files[date]); err != nil {
+			result.Failed += batch.count
 			continue
 		}
-		if committed > 0 {
-			result.Ingested += committed
+		result.Deduped += batch.count - len(batch.newItems)
+		result.Ingested += len(batch.newItems)
+		if len(batch.newItems) > 0 {
 			result.ChangedDates = append(result.ChangedDates, date)
 		}
 	}
-
 	result.OK = result.Failed == 0
 	return result
 }
@@ -248,56 +252,14 @@ func (s *Storage) dayPath(date string) string {
 	return filepath.Join(s.historyDir, date+".jsonl")
 }
 
-func (s *Storage) loadDayIDsLocked(date string) (map[string]struct{}, error) {
-	path := s.dayPath(date)
-	info, err := os.Stat(path)
-	if os.IsNotExist(err) {
-		delete(s.seenByDate, date)
-		return map[string]struct{}{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, os.ErrInvalid
-	}
-	modNano := info.ModTime().UnixNano()
-	if cached := s.seenByDate[date]; cached != nil && cached.size == info.Size() && cached.modTime == modNano {
-		return cached.ids, nil
-	}
-
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	ids := map[string]struct{}{}
-	lines := bytes.Split(raw, []byte{'\n'})
-	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
-		lines = lines[:len(lines)-1]
-	}
-	for _, line := range lines {
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 {
-			continue
-		}
-		var item sourceHistoryItem
-		if json.Unmarshal(line, &item) == nil && validSourceHistory(&item) {
-			ids[item.VoiceID] = struct{}{}
-		}
-	}
-	s.seenByDate[date] = &dayIDCache{size: info.Size(), modTime: modNano, ids: ids}
-	return ids, nil
-}
-
-func (s *Storage) appendDayLocked(date string, items []storedHistoryItem) (int, error) {
-	if len(items) == 0 {
-		return 0, nil
-	}
+// Capture can append through a different file handle. Never truncate shared history.
+// A retry must sync even a duplicate before acknowledging a previously failed write.
+func (s *Storage) appendDayLocked(date string, items []storedHistoryItem, before os.FileInfo) error {
 	var buf bytes.Buffer
 	for _, item := range items {
 		encoded, err := json.Marshal(item)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		buf.Write(encoded)
 		buf.WriteByte('\n')
@@ -305,87 +267,63 @@ func (s *Storage) appendDayLocked(date string, items []storedHistoryItem) (int, 
 	lines := buf.Bytes()
 
 	if err := fsutil.EnsureDir(s.historyDir, fsutil.DirMode); err != nil {
-		return 0, err
+		return err
 	}
 	path := s.dayPath(date)
 	open := s.openAppend
 	if open == nil {
 		open = func(p string) (appendFile, error) {
-			return os.OpenFile(p, os.O_CREATE|os.O_RDWR|os.O_APPEND, fsutil.SecretFileMode)
+			flags := os.O_RDWR | os.O_APPEND
+			if before == nil {
+				flags |= os.O_CREATE | os.O_EXCL
+			}
+			return os.OpenFile(p, flags, fsutil.SecretFileMode)
 		}
 	}
 	f, err := open(path)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	closed := false
+	return writeAndSync(f, lines, before)
+}
+
+func writeAndSync(f appendFile, lines []byte, before os.FileInfo) (err error) {
 	defer func() {
-		if !closed {
-			_ = f.Close()
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
 		}
 	}()
-
 	info, err := f.Stat()
 	if err != nil {
-		return 0, err
+		return err
 	}
-	initialSize := info.Size()
-	if initialSize > 0 {
+	// A change between the ID lookup and opening the destination requires a
+	// fresh lookup. A retry can then recognize the other writer's IDs.
+	if before == nil && info.Size() != 0 || before != nil && (!os.SameFile(before, info) ||
+		before.Size() != info.Size() || !before.ModTime().Equal(info.ModTime())) {
+		return os.ErrInvalid
+	}
+	if info.Size() > 0 {
 		var last [1]byte
-		if _, err := f.ReadAt(last[:], initialSize-1); err != nil {
-			return 0, err
+		if _, err := f.ReadAt(last[:], info.Size()-1); err != nil {
+			return err
 		}
 		if last[0] != '\n' {
 			lines = append([]byte{'\n'}, lines...)
 		}
 	}
-
-	n, writeErr := f.Write(lines)
-	var syncErr error
-	if writeErr != nil || n != len(lines) {
-		// Roll back a partial/torn write so subsequent retries cannot resurrect a duplicate line.
-		_ = f.Truncate(initialSize)
-	} else {
-		syncErr = f.Sync()
-		if syncErr != nil {
-			// Roll back un-synced bytes so retries never treat failed-sync rows as durably persisted.
-			_ = f.Truncate(initialSize)
+	if len(lines) > 0 {
+		n, err := f.Write(lines)
+		if n > 0 && n < len(lines) && lines[n-1] != '\n' {
+			// Isolate a torn tail from the next independent Capture append.
+			_, _ = f.Write([]byte{'\n'})
+		}
+		if err != nil {
+			return err
+		}
+		if n != len(lines) {
+			return io.ErrShortWrite
 		}
 	}
-	closed = true
-	closeErr := f.Close()
-
-	if writeErr != nil {
-		delete(s.seenByDate, date)
-		return 0, writeErr
-	}
-	if n != len(lines) {
-		delete(s.seenByDate, date)
-		return 0, io.ErrShortWrite
-	}
-	if syncErr != nil {
-		delete(s.seenByDate, date)
-		return 0, syncErr
-	}
-	if closeErr != nil {
-		delete(s.seenByDate, date)
-		return 0, closeErr
-	}
-
-	// Update per-day ID cache to match the new file stat so subsequent writes avoid full re-reads.
-	if newInfo, statErr := os.Stat(path); statErr == nil {
-		cached := s.seenByDate[date]
-		if cached == nil {
-			cached = &dayIDCache{ids: map[string]struct{}{}}
-			s.seenByDate[date] = cached
-		}
-		for _, item := range items {
-			cached.ids[item.VoiceID] = struct{}{}
-		}
-		cached.size = newInfo.Size()
-		cached.modTime = newInfo.ModTime().UnixNano()
-	} else {
-		delete(s.seenByDate, date)
-	}
-	return len(items), nil
+	return f.Sync()
 }

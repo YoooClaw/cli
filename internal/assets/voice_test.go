@@ -158,3 +158,37 @@ func TestVoiceHistoryOrdersOversizedPlaceholderByStart(t *testing.T) {
 		t.Fatalf("oversized row lost its chronological position: %+v", p)
 	}
 }
+
+func TestVoiceSummaryUsesListTieBreakAndLegacyDefaults(t *testing.T) {
+	s, stores := summaryFixture(t)
+	const day = "2026-12-02"
+	const stamp = day + "T12:00:00Z"
+	legacy := fmt.Sprintf(`{"audio_rel_path":"audio/z.wav","started_at":%q,"ended_at":%q}`, stamp, stamp)
+	put(t, s, "voice-history", day+".jsonl", []byte(legacy+"\n"+voiceLine("a", stamp, "")+"\n"))
+	page := get(t, s, "voice-history", nil)
+	summary := getSummary(t, s, stores, url.Values{"date": {day}, "types": {"voice-history"}}).Assets["voice-history"]
+	if len(page.Items) != 2 || summary.Count == nil || *summary.Count != 2 || summary.Latest == nil {
+		t.Fatalf("page=%+v summary=%+v", page, summary)
+	}
+	for _, it := range []Item{page.Items[0], *summary.Latest} {
+		if it.Data["voiceId"] != "z" || it.Data["text"] != "" || fmt.Sprint(it.Data["durationMs"]) != "0" || fmt.Sprint(it.Data["charCount"]) != "0" {
+			t.Fatal(it)
+		}
+	}
+}
+
+func TestVoiceIndexLimitNeverReturnsPartialOrder(t *testing.T) {
+	s := fixture(t)
+	const date = "2026-12-02"
+	put(t, s, "voice-history", date+".jsonl", []byte(voiceLine("new", date+"T12:00:00Z", "")+"\n"))
+	// Seed an almost full cached index and advance through the normal list entry point.
+	run, e := s.openVoiceDay(dayFile{date, date + ".jsonl"}, voicePosition{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	run.snap.file.Close()
+	run.order.idBytes = voiceOrderLimit - 1
+	for range 2 {
+		assertError(t, s, "voice-history", nil, "SOURCE_TOO_LARGE", 503)
+	}
+}

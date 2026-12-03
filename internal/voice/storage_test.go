@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -257,7 +259,8 @@ func TestStoragePersistentSyncFailureNeverReportsSuccessOnRetry(t *testing.T) {
 	// Once Sync recovers, ingest succeeds cleanly.
 	recreated.openAppend = nil
 	res4 := recreated.Ingest(batch)
-	if !res4.OK || res4.Ingested != 1 || res4.Deduped != 0 || res4.Failed != 0 {
+	// The original append is already present. Only the successful re-sync confirms it.
+	if !res4.OK || res4.Ingested != 0 || res4.Deduped != 1 || res4.Failed != 0 {
 		t.Fatalf("attempt 4 (recovered) unexpected: res=%+v", res4)
 	}
 }
@@ -268,3 +271,99 @@ type countingSyncFailFile struct {
 }
 
 func (f *countingSyncFailFile) Sync() error { return f.onSync() }
+
+func historyUpload(id string, offset int) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`{"voice_id":%q,"started_at":"2026-12-01T20:00:00Z","ended_at":"2026-12-01T20:00:01Z","timezone_offset_min":%d,"duration_ms":1000,"platform":"macos","text":"test","char_count":4,"result_status":"success"}`, id, offset))
+}
+
+func TestStorageRetainsIndependentAppendsAndRecognizesRetries(t *testing.T) {
+	for _, failSync := range []bool{false, true} {
+		t.Run(fmt.Sprintf("syncFailure=%t", failSync), func(t *testing.T) {
+			dir := t.TempDir()
+			store := NewStorage(dir)
+			if result := store.Ingest([]json.RawMessage{historyUpload("first", 0)}); result.Ingested != 1 {
+				t.Fatal(result)
+			}
+			store.openAppend = func(path string) (appendFile, error) {
+				f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0600)
+				if err != nil {
+					return nil, err
+				}
+				return &countingSyncFailFile{File: f, onSync: func() error {
+					other, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0600)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err = fmt.Fprintln(other, string(historyUpload("capture", 0))); err != nil {
+						t.Fatal(err)
+					}
+					if err = other.Sync(); err != nil {
+						t.Fatal(err)
+					}
+					if err = other.Close(); err != nil {
+						t.Fatal(err)
+					}
+					if failSync {
+						return errors.New("injected sync failure")
+					}
+					return f.Sync()
+				}}, nil
+			}
+			if result := store.Ingest([]json.RawMessage{historyUpload("daemon", 0)}); result.OK == failSync {
+				t.Fatal(result)
+			}
+			store.openAppend = nil
+			// Both IDs remain committed only once, even when a retry reports a different local date.
+			retry := store.Ingest([]json.RawMessage{historyUpload("capture", 480), historyUpload("daemon", 0)})
+			if !retry.OK || retry.Deduped != 2 || retry.Ingested != 0 {
+				t.Fatal(retry)
+			}
+			repo, err := Open(context.Background(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			items, err := repo.List(context.Background(), Query{})
+			if err != nil || len(items) != 3 {
+				t.Fatalf("history=%v err=%v", items, err)
+			}
+		})
+	}
+}
+
+func TestStorageDeduplicatesUnterminatedTailAndAcrossDates(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStorage(dir)
+	if err := os.MkdirAll(store.HistoryDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := store.dayPath("2026-12-01")
+	if err := os.WriteFile(path, historyUpload("tail", 0), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := store.Ingest([]json.RawMessage{historyUpload("tail", 480)})
+	if !r.OK || r.Deduped != 1 || r.Ingested != 0 {
+		t.Fatal(r)
+	}
+	tail, err := os.ReadFile(path)
+	if err != nil || string(tail) != string(historyUpload("tail", 0))+"\n" {
+		t.Fatalf("tail=%q, err=%v", tail, err)
+	}
+	r = store.Ingest([]json.RawMessage{historyUpload("once", 0), historyUpload("once", 480)})
+	if !r.OK || r.Deduped != 1 || r.Ingested != 1 {
+		t.Fatal(r)
+	}
+	r = NewStorage(dir).Ingest([]json.RawMessage{historyUpload("once", 480)})
+	if !r.OK || r.Deduped != 1 || r.Ingested != 0 {
+		t.Fatal(r)
+	}
+	if _, err := os.Stat(store.dayPath("2026-12-02")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected additional day: %v", err)
+	}
+}
+
+func TestStorageRejectsReversedTime(t *testing.T) {
+	row := strings.Replace(string(historyUpload("time", 0)), "20:00:01Z", "19:00:01Z", 1)
+	if r := NewStorage(t.TempDir()).Ingest([]json.RawMessage{json.RawMessage(row)}); r.Invalid != 1 || r.Ingested != 0 {
+		t.Fatal(r)
+	}
+}

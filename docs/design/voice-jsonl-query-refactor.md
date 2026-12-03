@@ -188,6 +188,19 @@ CLI 输出：
 - 每条记录必须有唯一且稳定的 `voice_id`；保存音频时由同一个 `voice_id` 派生文件名。
 - 如果需要更正、删除或 tombstone，必须另行设计版本化事件，本次不定义。
 
+#### Capture 通过 daemon 上报
+
+`POST /voice-history` 接收 `{"items":[...]}`。每条上报需要 `voice_id`、`started_at`、
+`ended_at`、`timezone_offset_min`、`duration_ms`、`platform`、`text`、`char_count` 和
+`result_status`。结束时间应等于或晚于开始时间。服务端按采集地日期追加并在整个 profile 内按
+`voice_id` 去重。Capture 应为同一事件选择一种写入通道，同时直写和上报同一 ID 需要生产端协调。
+已落盘的旧格式记录仍可按上文的音频文件名规则识别。
+
+回执提供 `received`、`ingested`、`deduped`、`invalid`、`failed` 计数。单条格式错误计入
+`invalid`，客户端应修正内容再发送。存储失败返回 `ok:false`，可原样重试整批。
+日文件采用追加写入。一次写入或刷盘失败后，部分完整行可能已经可见。重试会重新核对 ID，
+补齐需要的行分隔符并刷盘，已存在的行在刷盘成功后计入 `deduped`。
+
 ### 4.4 输入法会议录音契约
 
 会议录音索引目录固定为：
