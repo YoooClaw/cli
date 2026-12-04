@@ -44,13 +44,14 @@ import (
 	"github.com/YoooClaw/cli/internal/transferjob"
 	updater "github.com/YoooClaw/cli/internal/update"
 	"github.com/YoooClaw/cli/internal/version"
+	"github.com/YoooClaw/cli/internal/voice"
 )
 
 // ProtocolVersion 是手机端协议协商版本。
 const ProtocolVersion = 1
 
 // Capabilities 是本 build 支持的 daemon/Relay 能力。
-var Capabilities = []string{"data", "data-oss-import", "notifications", "recordings", "locations", "calendars", "reminders", "health-data", "health-data-daily-v3", "health-data-details-v1", "images", "lightrules", "multi-apikey", "transfer"}
+var Capabilities = []string{"data", "data-oss-import", "notifications", "recordings", "locations", "calendars", "reminders", "health-data", "health-data-daily-v3", "health-data-details-v1", "images", "lightrules", "multi-apikey", "transfer", "voice-history"}
 
 // StartOpts 是 daemon 启动参数。
 type StartOpts struct {
@@ -181,6 +182,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 		calendarStorage:   calendar.NewStorage(ctx.Paths.Calendars),
 		reminderStorage:   reminders.NewStorage(ctx.Paths.Reminders),
 		healthDataStorage: healthdata.NewStorage(ctx.Paths.HealthData),
+		voiceStorage:      voice.NewStorage(ctx.Paths.Voice),
 		token:             token, credentialSet: credentialSet, ignored: ignored, bind: bind,
 		owner: opts.Owner, generation: opts.Generation, executable: executable,
 		ingressMode: mode, egress: NoopEgress{},
@@ -367,6 +369,7 @@ type server struct {
 	calendarStorage         *calendar.Storage
 	reminderStorage         *reminders.Storage
 	healthDataStorage       *healthdata.Storage
+	voiceStorage            *voice.Storage
 	assetReader             *assets.Service
 	assetOnce               sync.Once
 
@@ -500,6 +503,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleCalendarIngest(w, r)
 	case path == "/health-data" && r.Method == http.MethodPost:
 		s.handleHealthDataIngest(w, r)
+	case path == "/voice-history" && r.Method == http.MethodPost:
+		s.handleVoiceHistoryIngest(w, r)
 	case path == "/gateway/notifications.push" && r.Method == http.MethodPost:
 		s.handleIngest(w, r, authCtx, "items")
 	case strings.HasPrefix(path, "/gateway/recordings.") && r.Method == http.MethodPost:
@@ -823,7 +828,7 @@ func isIngestPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/notifications", "/locations", "/calendars", "/reminders", "/health-data", "/images",
+	case "/notifications", "/locations", "/calendars", "/reminders", "/health-data", "/images", "/voice-history",
 		// 网页三条路由同属扩展这一个来源：ingest 与它的两条只读回显端点要么
 		// 一起能用 api-key，要么一起不能，分开授权只会让 popup 一半功能可用。
 		"/web-pages", "/web-pages/status", "/web-pages/index", "/web-pages/tracking",

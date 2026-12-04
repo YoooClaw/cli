@@ -109,6 +109,7 @@ func (s *Service) summaryDay(ctx context.Context, q summaryQuery, kind string, r
 	reader := bufio.NewReader(io.LimitReader(snap.file, snap.info.Size()))
 	var offset int64
 	var newest time.Time
+	var latestVoice voiceRow
 	p := newPage()
 	for {
 		if ctx.Err() != nil {
@@ -127,6 +128,13 @@ func (s *Service) summaryDay(ctx context.Context, q summaryQuery, kind string, r
 			}
 			if !ok {
 				p.badRecord(e == io.EOF)
+			} else if kind == "voice-history" {
+				*r.Count++
+				at, _ := time.Parse(time.RFC3339Nano, str(obj, "started_at"))
+				key := voiceRow{at: at, id: voiceRecordID(obj)}
+				if r.Latest == nil || compareVoiceRows(key, latestVoice) < 0 {
+					r.Latest, latestVoice = &it, key
+				}
 			} else {
 				*r.Count++
 				field := "timestamp"

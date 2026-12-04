@@ -1,15 +1,15 @@
 # 资产读取接口 V1
 
-本实现新增五类只读 HTTP 接口，复用 daemon 的鉴权、日志及 Relay HTTP 转发。
-录音继续使用原来的 `POST /gateway/recordings.list`，口述历史没有新增接口。
+资产列表提供只读 HTTP 接口，复用 daemon 的鉴权、日志及 Relay HTTP 转发。
+录音继续使用原来的 `POST /gateway/recordings.list`。
 客户端负责分组与展示；读取接口不聚合通知、不计算停留时长、不汇总健康指标。
 
 通知存储层另有可重建的[每日数量与最新记录索引](notification-daily-stats.md)，
 由新增的[每日资产汇总接口](assets-summary-v1.md)读取；原有分页列表响应保持不变。
 
 早期设计稿及请求/响应示例见 [Thread 资产读取接口设计 V1](https://chatgpt.com/space/page_b39395087e088191a0480b6d5b64ab73)。
-当前字段与分页契约以本文为准。2026-10-22 已同步单用户 profile 和全部来源读取规则；本机 CLI 已安装五类读取接口，
-iOS 最小列表页已完成源码接入与隔离测试，尚未构建或发布客户端，也未部署到其他机器。
+当前 CLI 提供下表六类读取接口。2026-10-22 同步单用户 profile 和全部来源读取规则时，本机 CLI 提供其中五类。
+当时 iOS 最小列表页已完成源码接入与隔离测试，尚未构建或发布客户端，也未部署到其他机器。
 
 ## 路由和请求参数
 
@@ -20,6 +20,7 @@ iOS 最小列表页已完成源码接入与隔离测试，尚未构建或发布�
 | /assets/calendars | 50 | 100 | 当天的一次日程展示 |
 | /assets/health-data | 7 | 14 | 健康日指标及睡眠摘要 |
 | /assets/web-pages | 20 | 50 | 当前 URL 索引项 |
+| /assets/voice-history | 50 | 100 | 原始口述记录 |
 
 所有接口接受可选的 `limit`、`cursor`。limit 必须为十进制正整数，
 超过最大值返回 400，不自动截断。cursor 最长 4096 个 ASCII 字符，空串等同省略。
@@ -28,7 +29,7 @@ iOS 最小列表页已完成源码接入与隔离测试，尚未构建或发布�
 
 ### 客户端 messageBridge 兼容
 
-现有 `POST /api/message/messageBridge/send` 仅向 CLI 转发 POST，因此五条资产路由
+现有 `POST /api/message/messageBridge/send` 仅向 CLI 转发 POST，因此资产列表路由
 及睡眠详情路由同时接受只读信封 `{"method":"GET","body":null}`。外层请求为
 `{"path":"/assets/notifications?limit=50","payload":"{\"method\":\"GET\",\"body\":null}"}`，
 继续使用当前登录鉴权与 `X-Api-Key-Id` 选路。所有分页参数放在 path 的 query 中，
@@ -47,6 +48,14 @@ forward 读取不早于 anchorDate 的日期文件，日期升序、文件内正
 backward 读取不晚于 anchorDate 的日期文件，日期降序、文件内倒序。
 后续请求可以省略这三个参数，重复提供时必须与 cursor 中的已解析值一致。
 时区只影响默认起点，不重分组已保存的日程。
+
+口述列表按 `startedAt` 代表的实际时间从新到旧排列，相同时间按 `voiceId` 降序。
+采集设备时区不同的记录可以跨日期文件交错出现；`storageDate` 仍是采集地日期。
+进入分页快照后，该文件后续追加的口述在刷新首页时可见。每页最多返回一个采集日期的记录；
+首次为大文件建立排序索引可能返回带 `SCAN_BUDGET_REACHED` 的空页，沿 `nextCursor` 继续即可。
+列表能力为 `assets.voice-history.read.v1`。每个日期快照的排序行与 ID 预算为 2 MiB，
+最多缓存 16 个快照。单日索引超过预算或旧数据需要同时合并超过 8 个日期时返回 HTTP 503
+和 `SOURCE_TOO_LARGE`。旧口述行缺少时长、字数或正文时，分别展示为 0、0 和空字符串。
 
 ## 返回结构
 
@@ -80,6 +89,7 @@ recordId 标识原始行或展示项；同一文件正常追加不改变既有�
 | 日程 | id、calendarName、title、startAt、endAt、timeZone、isAllDay、location、description、reminderTimes |
 | 健康 | schemaVersion=3、date、timeZone、provider、updatedAt、revision、items、sleepSessions |
 | 网页 | title、url |
+| 口述 | voiceId、startedAt、endedAt、timezoneOffsetMin、durationMs、platform、appId、appName、windowTitle、text、language、charCount、resultStatus |
 
 位置缺失或类型错误的可选字段返回 null，经纬度 0 有效，不转换坐标系。
 健康 items 保留存储的 metric/name/value/unit，不补零，不合并指标，不拆分整日。
@@ -162,12 +172,12 @@ JSONL/旧数组 recordId 可以随 daemon 重启或身份淘汰变化，刷新�
 
 ## 鉴权和读取范围
 
-一个 profile 只属于一个用户。五类资产接口沿用现有 gateway token、API-key、
+一个 profile 只属于一个用户。表中六类资产接口沿用现有 gateway token、API-key、
 Relay 内部鉴权；在既有 local 模式或通过鉴权后，读取当前 profile 的全部数据，
 无需额外配置，也不按 clientLabel 筛选。通知的 clientLabel 作为来源信息返回；
 网页不再返回来源元数据。其他来源、default 和无标签数据都包含在列表中（健康仅读取 v3 格式）。
 cursor 仍绑定 profile；跨 profile 返回 CURSOR_SCOPE_MISMATCH，持有 cursor
-不能绕过请求鉴权。该规则只适用于这五类新资产读取接口。
+不能绕过请求鉴权。该规则只适用于表中的六类资产读取接口。
 读取操作不修改用户配置或原始数据。
 
 能力发现保留原 capabilities，并始终添加 assets.notifications.read.v1、
@@ -212,7 +222,7 @@ internal/daemon/server_assets{,_relay}_test.go，覆盖：
 - 健康完整日、256 项上限、不累计不补零、大项占位、旧格式、损坏、读中替换重试。
 - 网页真实时间排序、索引版本、仅 title/url 投影、原始 URL 与 canonicalUrl 回退、
   正文路径忽略/正文删除后续页、Unicode 标题上限、超大 URL 占位、32 MiB 索引上限。
-- HTTP/模拟 Relay 全部五类读取、不同来源标签、跨文件游标、能力发现、录音兼容、并发上传读取。
+- HTTP/模拟 Relay 六类读取、不同来源标签、跨文件游标、能力发现、录音兼容、并发上传读取。
 
 验证命令：
 

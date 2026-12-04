@@ -2,7 +2,7 @@
 # @yoooclaw/cli install script
 #
 # 用法：
-#   curl -fsSL https://raw.githubusercontent.com/YoooClaw/cli/master/scripts/install.sh | sh
+#   curl -fsSL https://artifact.yoooclaw.com/cli/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --version 0.0.5
 #   curl -fsSL .../install.sh | sh -s -- --dir ~/bin
 #
@@ -82,7 +82,9 @@ uname_m=$(uname -m)
 case "$uname_s" in
   Darwin) OS="darwin" ;;
   Linux)  OS="linux"  ;;
-  *) err "暂不支持的操作系统: $uname_s（一阶段仅 darwin/linux，windows 走 npm i -g @yoooclaw/cli）" ;;
+  MINGW*|MSYS*|CYGWIN*|Windows_NT)
+    err "请在 Windows PowerShell 中运行：irm https://artifact.yoooclaw.com/cli/install.ps1 | iex" ;;
+  *) err "暂不支持的操作系统: ${uname_s}（此脚本支持 macOS 和 Linux）" ;;
 esac
 
 case "$uname_m" in
@@ -239,7 +241,7 @@ cleanup() {
     warn "安装未完成，正在恢复更新前运行的 CLI daemon…"
     for recovery_profile in $STOPPED_PROFILES; do
       "$recovery_cli" --profile "$recovery_profile" daemon start >/dev/null 2>&1 \
-        || warn "无法自动恢复 profile $recovery_profile；请运行 yoooclaw --profile $recovery_profile daemon start"
+        || warn "无法自动恢复 profile ${recovery_profile}；请运行 yoooclaw --profile $recovery_profile daemon start"
     done
   fi
   exit "$cleanup_status"

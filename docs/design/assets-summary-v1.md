@@ -1,6 +1,6 @@
 # 资产每日汇总接口 V1
 
-`GET /assets/summary` 一次返回八类资产的每日数量及最新展示记录。
+`GET /assets/summary` 一次返回九类资产的每日数量及最新展示记录。
 健康只返回最新一个有效业务日的快照，不统计或返回 `count`。
 接口复用 daemon 鉴权、只读 messageBridge 信封、完成日志和 Relay 转发。
 能力标记为 `assets.summary.read.v1`，由 `/health` 与 gateway health 同时返回。
@@ -16,12 +16,12 @@ GET /assets/summary?date=2026-10-30&types=notifications,health-data
 | 参数 | 规则 |
 | --- | --- |
 | `date` | 可选 `YYYY-MM-DD`，默认 CLI 主机本地今天 |
-| `types` | 可选逗号分隔类别；默认全部八类，仅查询选中类别 |
+| `types` | 可选逗号分隔类别；默认全部九类，仅查询选中类别 |
 
 类别为 `notifications`、`locations`、`calendars`、`reminders`、`web-pages`、
-`recordings`（硬件录音）、`capture-recordings`（桌面录音）、`health-data`。空值、重复类别、重复参数、未知参数/类别及非法日期
+`recordings`（硬件录音）、`capture-recordings`（桌面录音）、`health-data`、`voice-history`。空值、重复类别、重复参数、未知参数/类别及非法日期
 均返回 400 `INVALID_PARAMS`。不接受分页、profile、路径或任意时区参数。
-本次未新增图片或口述历史的汇总能力；录音汇总覆盖手机、桌面当前索引及旧 Capture 每日 JSONL。
+口述汇总使用采集设备本地日期。录音汇总覆盖手机、桌面当前索引及旧 Capture 每日 JSONL。
 
 客户端沿用现有 `POST /api/message/messageBridge/send`：
 
@@ -47,6 +47,7 @@ GET /assets/summary?date=2026-10-30&types=notifications,health-data
 | 网页剪藏 | 当前 URL 索引项的 `capturedAt` 换算主机本地日期后等于目标日 | `capturedAt` 最大，同刻按 urlHash 降序 | URL 索引，不读取网页正文/版本正文 |
 | 硬件录音 `recordings` | `mobile_app` 存储中 `metadata.created_at` 换算本地日期后等于目标日 | `created_at` 最大，同刻按录音 ID 降序 | 读取硬件/App 同步录音索引 |
 | 桌面录音 `capture-recordings` | Capture 当前索引及旧历史中录音时间属于目标日 | `created_at` 最大，同刻按录音 ID 降序 | 读取当前索引及旧 Capture 每日 JSONL，不读取音频或转写正文 |
+| 口述 `voice-history` | 采集日 JSONL 内的有效口述记录 | `startedAt` 最大，同刻按 `voiceId` 降序 | 单日快照，沿用口述列表的展示字段 |
 | 健康 | 不统计数量；不受请求 `date` 限制 | 最新业务日期的有效 v3 快照 | 日期倒序查找，返回日指标和睡眠摘要，不带阶段详情 |
 
 请求的默认“今天”来自主机时区；原始存储的日期归属不变：通知按通知时间、
@@ -115,12 +116,14 @@ clientLabel 可见性（当前来源与共享历史），不会借新接口扩�
   超出扫描预算为 `SOURCE_TOO_LARGE`；只返回通用错误，不暴露本机路径/正文。
 - 通知冷重建最多 32 MiB，已有有效摘要可直接读取更大的日期文件；索引自身最多读取 32 MiB。
   普通写入继续沿用原存储规则，不受 HTTP 冷重建预算约束。
-- 位置/日程单日最多读取 4 MiB；网页/录音索引最多 32 MiB。
+- 位置/日程/口述单日最多读取 4 MiB；网页/录音索引最多 32 MiB。
   提醒沿用现有镜像索引与恢复上限；健康最多检查 14 个日期文件、合计 4 MiB，跳过旧格式时带警告。
+  口述日文件超过 4 MiB 时，汇总仍返回 HTTP 200，`partial:true`，口述类别返回
+  `SOURCE_TOO_LARGE` 并省略 count。客户端仍可单独分页读取口述列表。
   预算不足不会把已扫描的部分计数当完整数量，也不会把尚未查完的健康当作无数据。
 - 位置/日程 JSONL 坏行跳过并返回累计警告；通知索引沿用有效记录统计规则，
   不额外返回历史坏行数量。网页和录音的无效时间不能归入指定日期，跳过并返回警告。
-- 每类最新展示项最多 28 KiB，八类合计最多 224 KiB，预留 32 KiB 给信封、警告与元数据；总响应最多 256 KiB。长展示文本裁剪并标记
+- 每类最新展示项最多 24 KiB，九类合计最多 216 KiB，预留 40 KiB 给信封、警告与元数据；总响应最多 256 KiB。长展示文本裁剪并标记
   `truncatedFields`；无法缩小的健康快照/URL/ID 返回 `status:oversized, data:null` 占位，
   已成功算出的数量仍有效。完整列表及详情继续走原接口。
 
@@ -136,14 +139,14 @@ HTTP 返回 `application/json; charset=utf-8` 和 `Cache-Control:no-store`。
 - `internal/notif`：复用每日摘要，新增可取消、带冷重建预算的读取入口。
 - `internal/recording/read_snapshot.go`：只读已提交索引并显式返回损坏/超大等错误。
 
-测试覆盖八类统计/最新/健康无 count、默认/指定日期、按需类别、空数据、UTC/本地日及夏令时、
+测试覆盖九类统计/最新/健康无 count、默认/指定日期、按需类别、空数据、UTC/本地日及夏令时、
 高精度数字、去重与迟到通知、部分失败、读取/响应预算、原录音可见性、鉴权、
 GET/POST 信封一致、实际 loopback HTTP/完成日志、模拟 Relay 两种方法及并发上传查询。
 所有数据与网络验证使用临时目录和本地测试服务，不修改运行中 CLI 的用户数据。
 
 ### 独立资产类别与 Capture 历史
 
-默认 `GET /assets/summary` 返回全部八类，不需要额外启用录音来源。硬件录音保留
+默认 `GET /assets/summary` 返回全部九类，不需要额外启用录音来源。硬件录音保留
 `assets.recordings`，来源为 `mobile_app`；桌面录音使用独立的 `assets.capture-recordings`，
 来源为 `capture_app`。两类分别计算当天 count/latest，跨类别相同 UUID 分别计数，互不合并。
 只有 `types` 用于选择资产类别；`sources` 不再属于 summary 参数，传入返回 400 `INVALID_PARAMS`。
@@ -170,8 +173,9 @@ GET /assets/summary?types=capture-recordings
 
 ### 混版能力协商
 
+查询口述前可通过 `assets.summary.voice-history.v1` 探测支持情况。
 基础能力仍为 `assets.summary.read.v1`，新能力 `assets.summary.capture-recordings.v1`
-表示 Capture 是独立资产类别。默认请求在新 daemon 返回全部八类；客户端若需要显式传
+表示 Capture 是独立资产类别。默认请求在新 daemon 返回全部九类；客户端若需要显式传
 `types=capture-recordings`，应先核对新能力。旧 daemon 缺少该类别不代表桌面录音数量为零。
 
 移除测试版曾提供的 `assets.summary.recordings.sources.v1` 和 `sources` 参数。使用旧测试版

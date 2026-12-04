@@ -519,6 +519,52 @@ esac
 	}
 }
 
+func TestInstallScriptContinuesRecoveryAfterProfileStartFails(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	mustMkdirAll(t, bin)
+	for _, profile := range []string{"alpha", "beta"} {
+		mustMkdirAll(t, filepath.Join(root, ".yoooclaw", "profiles", profile))
+	}
+	writeExecutable(t, filepath.Join(bin, "systemctl"), "#!/bin/sh\nexit 0\n")
+	writeExecutable(t, filepath.Join(bin, "curl"), `#!/bin/sh
+case "$*" in *checksums.txt*) exit 22 ;; esac
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = -o ]; then exec touch "$2"; fi
+  shift
+done
+exit 2
+`)
+	// Fail the binary replacement after both daemons have stopped.
+	writeExecutable(t, filepath.Join(bin, "mv"), "#!/bin/sh\nexit 42\n")
+	writeExecutable(t, filepath.Join(bin, "yoooclaw"), `#!/bin/sh
+case "$*" in
+  *'daemon status'|*'daemon stop') exit 0 ;;
+  *'daemon start')
+    echo "$2" >> "$HOME/starts"
+    [ "$2" = beta ]
+    ;;
+  *) exit 1 ;;
+esac
+`)
+
+	cmd := exec.Command("sh", mustAbs(t, "install.sh"), "--version", "1.2.3", "--dir", bin, "--force")
+	cmd.Env = []string{"HOME=" + root, "LC_ALL=en_US.UTF-8", "PATH=" + bin + ":/usr/bin:/bin"}
+	output, err := cmd.CombinedOutput()
+	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 42 {
+		t.Fatalf("expected original install failure (42), got %v:\n%s", err, output)
+	}
+	if !strings.Contains(string(output), "无法自动恢复 profile alpha；请运行 yoooclaw --profile alpha daemon start") {
+		t.Fatalf("missing recovery command for alpha:\n%s", output)
+	}
+	starts, err := os.ReadFile(filepath.Join(root, "starts"))
+	if err != nil || string(starts) != "alpha\nbeta\n" {
+		t.Fatalf("expected recovery to continue to beta, got %q (%v)", starts, err)
+	}
+}
+
 func TestNpmPackagePreservesOwnerUnlessExplicitlyActivated(t *testing.T) {
 	t.Parallel()
 	gen, err := os.ReadFile(mustAbs(t, "gen-pkg.mjs"))
