@@ -30,7 +30,8 @@ if (!bin) {
       "可能原因：\n" +
       "  - 该平台暂不支持（当前支持 darwin/linux 的 x64+arm64、win32 的 x64）\n" +
       "  - 安装时跳过了 optionalDependencies（--no-optional / --omit=optional）\n" +
-      "请尝试重新安装： npm i -g @yoooclaw/cli\n",
+      "macOS / Linux 安装脚本：https://artifact.yoooclaw.com/cli/install.sh\n" +
+      "Windows PowerShell 安装脚本：https://artifact.yoooclaw.com/cli/install.ps1\n",
   );
   process.exit(1);
 }
