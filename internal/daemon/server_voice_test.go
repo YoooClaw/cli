@@ -126,7 +126,7 @@ func TestVoiceHistoryAuthBadEnvelopeAndWriteFailure(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
 		t.Fatal(err)
 	}
-	if res.OK || res.Failed != 1 || res.Ingested != 0 {
+	if res.OK || res.Failed != 1 || res.Ingested != 0 || res.SkippedHistoryDays != 1 {
 		t.Fatalf("expected ok=false failed=1, got %+v", res)
 	}
 

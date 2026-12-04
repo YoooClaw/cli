@@ -36,12 +36,41 @@ func compareVoiceRows(a, b voiceRow) int {
 	return strings.Compare(b.id, a.id)
 }
 
+// Reserve 80 bytes per row slot (including padding on 64-bit targets), plus
+// the retained ID bytes. All 16 cached snapshots together fit in 32 MiB of rows/IDs.
+const voiceOrderSlots = 16
+const voiceOrderLimit = IndexLimit / voiceOrderSlots
+const voiceRowBytes = 80
+
 type voiceOrder struct {
 	fileID       string
 	scan         cursor
 	rows         []voiceRow
+	idBytes      int
+	tooLarge     bool
 	warnings     []Warning
 	oversizedKey voiceRow
+}
+
+func (o *voiceOrder) addRow(row voiceRow) bool {
+	idBytes := o.idBytes + len(row.id)
+	maxRows := (voiceOrderLimit - idBytes) / voiceRowBytes
+	if maxRows < max(cap(o.rows), len(o.rows)+1) {
+		o.tooLarge = true
+		o.rows = nil
+		return false
+	}
+	if len(o.rows) == cap(o.rows) {
+		nextCap := min(max(16, cap(o.rows)*2), maxRows)
+		rows := make([]voiceRow, len(o.rows), nextCap)
+		copy(rows, o.rows)
+		o.rows = rows
+	}
+	row.at = row.at.UTC()
+	row.id = strings.Clone(row.id)
+	o.rows = append(o.rows, row)
+	o.idBytes = idBytes
+	return true
 }
 
 type voiceRun struct {
@@ -72,7 +101,7 @@ func (s *Service) openVoiceDay(day dayFile, pos voicePosition) (*voiceRun, *Erro
 	}
 	if order == nil {
 		order = &voiceOrder{fileID: snap.id, scan: cursor{SnapshotEnd: pos.End, Query: map[string]string{"direction": "forward"}}}
-		if len(s.voiceOrders) == 16 {
+		if len(s.voiceOrders) == voiceOrderSlots {
 			s.voiceOrders = slices.Delete(s.voiceOrders, 0, 1)
 		}
 	}
@@ -121,19 +150,34 @@ func oversizedVoiceKey(prefix []byte) voiceRow {
 // Build the offset index incrementally. An unusually large day can take
 // several requests before its first item can be returned in chronological order.
 func (run *voiceRun) prepare(ctx context.Context, budget *int, p *page) (bool, *Error) {
+	if run.order.tooLarge {
+		return false, tooLarge()
+	}
 	if run.pos.Ready && run.order.scan.AfterByte == run.pos.End {
 		return true, nil
 	}
 	o := run.order
 	reader := lineReader{
 		ctx: ctx, f: run.snap.file, end: run.pos.End, remaining: budget,
-		onOversized: func(prefix []byte) { o.oversizedKey = oversizedVoiceKey(prefix) },
+		onOversized: func(prefix []byte) {
+			key := oversizedVoiceKey(prefix)
+			if cap(o.rows)*voiceRowBytes+o.idBytes+len(key.id) > voiceOrderLimit {
+				o.tooLarge = true
+				o.rows = nil
+				return
+			}
+			key.id = strings.Clone(key.id)
+			o.oversizedKey = key
+		},
 	}
 	warnings := page{Response: Response{Warnings: o.warnings}}
 	defer func() { o.warnings = warnings.Warnings }()
 	building := o.scan.AfterByte < run.pos.End
 	for o.scan.AfterByte < run.pos.End {
 		row, next, err := reader.next(o.scan)
+		if o.tooLarge {
+			return false, tooLarge()
+		}
 		o.scan = next
 		run.pos.Scanned = next.AfterByte
 		if errors.Is(err, errBudget) {
@@ -166,7 +210,9 @@ func (run *voiceRun) prepare(ctx context.Context, budget *int, p *page) (bool, *
 				continue
 			}
 		}
-		o.rows = append(o.rows, ref)
+		if !o.addRow(ref) {
+			return false, tooLarge()
+		}
 	}
 	if building {
 		slices.SortStableFunc(o.rows, compareVoiceRows)
@@ -202,6 +248,11 @@ func (s *Service) readVoice(ctx context.Context, r request, p *page) *Error {
 		}
 	}()
 	open := func(day dayFile, pos voicePosition) *Error {
+		// Well-sharded history needs at most three overlapping local dates.
+		// Bound legacy/mis-sharded inputs before opening more files or signing a cursor.
+		if len(runs) >= 8 {
+			return tooLarge()
+		}
 		run, err := s.openVoiceDay(day, pos)
 		if err == nil {
 			handles = append(handles, run.snap)

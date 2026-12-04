@@ -146,15 +146,11 @@ func project(kind string, m map[string]any, id, date string) (Item, bool) {
 		}
 	case "voice-history":
 		start, end := stamp(m["started_at"]), stamp(m["ended_at"])
-		duration := numeric(m["duration_ms"])
-		charCount := numeric(m["char_count"])
+		// Historical Capture files use Go's zero values for omitted counters and text.
+		duration, durOK := voiceCount(m["duration_ms"])
+		charCount, charOK := voiceCount(m["char_count"])
 		text, textOK := m["text"].(string)
-		if start == nil || end == nil || duration == nil || charCount == nil || !textOK {
-			return Item{}, false
-		}
-		durVal, durErr := duration.(json.Number).Int64()
-		charVal, charErr := charCount.(json.Number).Int64()
-		if durErr != nil || durVal < 0 || charErr != nil || charVal < 0 {
+		if start == nil || end == nil || !durOK || !charOK || (!textOK && m["text"] != nil) {
 			return Item{}, false
 		}
 		voiceID := voiceRecordID(m)
@@ -183,6 +179,18 @@ func project(kind string, m map[string]any, id, date string) (Item, bool) {
 		"address": 1024, "poi": 1024, "location": 1024, "deviceType": 1024}
 	boundItem(&it, caps, ItemLimit)
 	return it, true
+}
+
+func voiceCount(value any) (json.Number, bool) {
+	if value == nil {
+		return json.Number("0"), true
+	}
+	n, ok := value.(json.Number)
+	if !ok {
+		return "", false
+	}
+	v, err := n.Int64()
+	return n, err == nil && v >= 0
 }
 
 func voiceRecordID(m map[string]any) string {

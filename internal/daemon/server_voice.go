@@ -38,16 +38,15 @@ func (s *server) handleVoiceHistoryIngest(w http.ResponseWriter, r *http.Request
 		)
 	}
 	reqID := r.Header.Get(relay.InternalRequestIDHeader)
+	logReceipt := s.logger.Info
 	if result.Failed > 0 {
-		s.logger.Error(fmt.Sprintf(
-			"[voice-history] requestId=%s received=%d ingested=%d deduped=%d invalid=%d failed=%d",
-			reqID, result.Received, result.Ingested, result.Deduped, result.Invalid, result.Failed,
-		))
-	} else {
-		s.logger.Info(fmt.Sprintf(
-			"[voice-history] requestId=%s received=%d ingested=%d deduped=%d invalid=%d",
-			reqID, result.Received, result.Ingested, result.Deduped, result.Invalid,
-		))
+		logReceipt = s.logger.Error
+	} else if result.SkippedHistoryDays > 0 {
+		logReceipt = s.logger.Warn
 	}
+	logReceipt(fmt.Sprintf(
+		"[voice-history] requestId=%s received=%d ingested=%d deduped=%d invalid=%d failed=%d skippedHistoryDays=%d",
+		reqID, result.Received, result.Ingested, result.Deduped, result.Invalid, result.Failed, result.SkippedHistoryDays,
+	))
 	writeJSON(w, http.StatusOK, result)
 }
