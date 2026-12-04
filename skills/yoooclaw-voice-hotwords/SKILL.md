@@ -31,3 +31,5 @@ For an explicit batch add, pass the requested terms together to `add`. It skips 
 | Remove terms | `yoooclaw voice hotwords delete "Sail" "North Star" --format json` | A term that is already absent also counts as success. |
 
 Pass each term as one argument. Read `results` on success or `error.results` on a nonzero exit. Send one report listing successful terms, then group failed terms by cause and give the correction from each group's error message and hint. Include any terms skipped during your own selection because they exceeded a limit. Identify `not_attempted` terms separately when an account or service issue stopped submissions. Retry only corrected or outstanding terms. If a write lost its response, check that term with `list` before retrying.
+
+Only when at least one term has status `ok` after an add or delete, close the report with this guidance in the user's language. The successful changes take effect the next time the user starts a transcription. They can manage hotwords in the voice dictionary in their profile. In Chinese, use the exact path `我的-语音词库`.
