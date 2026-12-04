@@ -19,7 +19,7 @@
 #
 #   在 release/<版本> 分支上（打 tag 发生产）：
 #     ./release.sh                 # 发布分支名对应的正式版（release/1.2.3 → 1.2.3）
-#     ./release.sh 1.2.3-beta.0    # 发布 beta（npm beta tag，不动 live 安装脚本）
+#     ./release.sh 1.2.3-beta.0    # 发布 beta（保留当前 live 安装脚本）
 #     ./release.sh 1.2.3 --push    # 顺带 push 分支 + tag（触发生产发布）
 #
 # 提交信息 / tag 按包名自动选：

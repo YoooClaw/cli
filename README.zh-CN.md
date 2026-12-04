@@ -1,9 +1,8 @@
-# @yoooclaw/cli
+# YoooClaw CLI
 
 [English](README.md) | 简体中文
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![npm version](https://img.shields.io/npm/v/@yoooclaw/cli.svg)](https://www.npmjs.com/package/@yoooclaw/cli)
 [![Go native](https://img.shields.io/badge/native-Go-00ADD8.svg)](https://go.dev/)
 
 yoooclaw 独立 CLI 工具 —— **自带后台守护进程（daemon），不依赖 openclaw 客户端在线**，为人类与 AI Agent 而生。本地接收手机通知、Relay 隧道、录音 ASR、灯效规则评估，统一 `--format` 输出，随包发布 Agent Skill 开箱即用。
@@ -20,7 +19,7 @@ Service-oriented 命令树、三层命令体系、Agent-Native。
 - **纯读磁盘的查询** —— 通知 / 语音输入 / 录音 / 图片 / 已同步网页查询直接读 `~/.yoooclaw`，不需要 daemon 在跑
 - **统一输出契约** —— `--format json|pretty|table|ndjson`，成功失败同通道、结构可预测；本地 CLI 错误返回非零退出码，Raw/daemon HTTP 响应请同时检查 `ok` / HTTP status
 - **凭据安全** —— OS keychain 优先存储，多 api-key 管理，gateway token 鉴权本地 ingest
-- **Go 原生二进制** —— npm 薄 launcher + 平台子包，或直接安装原生 binary；macOS / Linux / Windows 全平台
+- **Go 原生二进制** —— 支持 macOS、Linux 和 Windows
 
 ## 能力一览
 
@@ -47,27 +46,11 @@ Service-oriented 命令树、三层命令体系、Agent-Native。
 
 ## 安装与快速开始
 
-两种分发渠道，二者**功能一致**，按需选择。npm 包现在是极薄 Node launcher，真正执行的是 optionalDependencies 安装的 Go 原生二进制；直接安装渠道则跳过 Node，直接下载同一套 Go binary。
+原生安装器提供 `yoooclaw` 和 `yc` 两个命令。macOS 和 Linux 支持 x64 和 ARM64，Windows 提供 x64 版本，ARM 设备可通过系统的 x64 兼容层运行。
 
-**平台支持**：npm 渠道支持 `darwin/linux` 的 `x64+arm64` 与 `win32-x64`（launcher 需 Node ≥ 18）；原生直装支持 `darwin/linux` 的 `x64+arm64` 与 Windows x64（Windows on ARM 通过系统 x64 兼容层运行）。Windows 上凭据以明文落 `~/.yoooclaw/credentials.json`（无系统 keychain 加固，`yoooclaw doctor` 会提示），daemon 停止经 HTTP 优雅退出。
+### Windows
 
-### 渠道 A — npm（薄 Node launcher + 平台 Go 二进制）
-
-```bash
-# 免安装（每次拉最新版）
-npx @yoooclaw/cli --help
-
-# 全局安装（提供 yoooclaw / yc 两个命令）
-npm i -g @yoooclaw/cli
-yoooclaw --help
-yc --help
-```
-
-### 渠道 B — 原生二进制（无需 Node）
-
-单文件 Go 可执行，冷启动和资源占用都比旧 TS/Bun 形态更轻。
-
-Windows PowerShell 5.1+ 一条命令安装，无需 Node/npm、无需管理员权限：
+在 PowerShell 5.1 或更高版本中运行以下命令，无需管理员权限。
 
 ```powershell
 irm https://artifact.yoooclaw.com/cli/install.ps1 | iex
@@ -76,26 +59,27 @@ irm https://artifact.yoooclaw.com/cli/install.ps1 | iex
 默认写入 `%LOCALAPPDATA%\YoooClaw\bin`，安装 `yoooclaw.exe` / `yc.exe`，并自动加入当前用户 PATH。指定版本或覆盖升级：
 
 ```powershell
-& ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.12.0 -Force
+& ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.19.0 -Force
 ```
 
-如果检测到此前通过 `npm i -g @yoooclaw/cli` 安装的旧版本，安装器会先确认新的原生
-CLI 可执行，再自动运行 `npm uninstall -g @yoooclaw/cli` 清理旧包；传 `-KeepNpm`
+如果检测到旧版全局 npm 包，安装器会先确认新的原生 CLI 可执行，再自动运行 `npm uninstall -g @yoooclaw/cli` 清理旧包；传 `-KeepNpm`
 可选择保留。npm 清理异常不会撤销已经验证可用的新版本。
 
-macOS / Linux：
+Windows 上的凭据以明文存储在 `~/.yoooclaw/credentials.json`，`yoooclaw doctor` 会提示此项。daemon 通过 HTTP 正常关闭。
+
+### macOS / Linux
 
 ```bash
-# 自动检测平台、下载、校验 sha256、写到 ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/YoooClaw/cli/master/scripts/install.sh | sh
+# 自动检测平台并校验下载的二进制文件
+curl -fsSL https://artifact.yoooclaw.com/cli/install.sh | sh
 
 # 如需安装器自动把 bin 目录加入 shell PATH，请显式开启
-curl -fsSL https://raw.githubusercontent.com/YoooClaw/cli/master/scripts/install.sh \
+curl -fsSL https://artifact.yoooclaw.com/cli/install.sh \
   | sh -s -- --modify-path
 
 # 指定版本 / 安装目录 / 覆盖
-curl -fsSL https://raw.githubusercontent.com/YoooClaw/cli/master/scripts/install.sh \
-  | sh -s -- --version 0.2.0-beta.2 --dir ~/bin --force
+curl -fsSL https://artifact.yoooclaw.com/cli/install.sh \
+  | sh -s -- --version 0.19.0 --dir ~/bin --force
 ```
 
 Unix 安装器默认不会修改 shell 启动文件；只有显式传入 `--modify-path` 才会写入 PATH。
@@ -160,24 +144,15 @@ yoooclaw skills install
 
 ## Agent 技能
 
-> **推荐搭配 [YoooClaw/skills](https://github.com/YoooClaw/skills) 一起用。** 该仓库分发的 `yoooclaw-cli` Skill 把命令路由、`--format` 输出契约、daemon 依赖与错误处理打包成一份给 Agent 的「使用说明书」，让 Codex / Claude Code 等开箱即懂怎么调 `yoooclaw`。先装 CLI，再装 Skill：
+[内置 Skill](skills/) 随 CLI 一起发布。安装 CLI 后，先查看当前版本提供的 Skill，再为使用的 Agent 运行对应的安装命令。
 
-```bash
-# 1. 安装 CLI（前置）
-npm install -g @yoooclaw/cli
-
-# 2. 安装 yoooclaw-cli Skill —— Codex + Claude Code
-npx skills@latest add YoooClaw/skills --skill yoooclaw-cli --global --agent codex --agent claude-code --copy --yes
-
-# 只装其中一个 agent：把 --agent 改成单个即可
-npx skills@latest add YoooClaw/skills --skill yoooclaw-cli --global --agent claude-code --copy --yes
+```sh
+yoooclaw skills list
+yoooclaw skills install --agent codex    # Codex
+yoooclaw skills install --agent claude   # Claude Code
 ```
 
-> Hermes Agent 用 `hermes skills install https://raw.githubusercontent.com/YoooClaw/skills/main/yoooclaw-cli/SKILL.md`。装好后重启 Agent 会话即可被发现。
-
-### 本仓库随包内置 Skill
-
-随包发布 [skills/](skills/) 下的多个 Skill，教 Agent 直接调用 `yoooclaw`。运行 `yoooclaw skills install` 会把二进制内嵌的 Skill 复制到 Agent 的发现目录。
+运行 `yoooclaw skills targets` 可查看安装目录。升级 CLI 后，为同一 Agent 重新运行安装命令并加上 `--force`，再重启 Agent 会话。
 
 | Skill                           | 说明 |
 | ------------------------------- | ---- |
@@ -187,18 +162,9 @@ npx skills@latest add YoooClaw/skills --skill yoooclaw-cli --global --agent clau
 | `yoooclaw-voice-hotwords`       | 查看、添加和删除云端语音识别热词 |
 | `yoooclaw-light`                | 通过独立 CLI 播放一次性灯效并管理「通知 → 灯效」持久规则 |
 | `yoooclaw-todo`                 | 个人待办的查询、创建、修改、完成 / 恢复与删除；泛指日程 / 待办时默认使用，删除前确认 |
+| `yoooclaw-data`                  | 保存文件、文本和二进制数据，并按标签、来源或时间查找已存内容 |
 | `yoooclaw-data-transfer`        | 默认通过 OSS 任务 ID、也可用本地包在两个环境之间迁移数据（通知、录音、网页，可选音频/图片），与 OpenClaw 插件 `ntf transfer` 的包互通 |
 | `yoooclaw-tunnel-debug`         | 排查鉴权、daemon、ingest、Relay WebSocket 与手机同步链路（🟡） |
-
-```bash
-yoooclaw skills list                 # 列出随包发布的内置 Skill
-yoooclaw skills targets              # 查看支持的 Agent 目标和探测结果
-yoooclaw skills install              # 自动探测唯一 Agent 后复制安装
-yoooclaw skills install --agent claude
-yoooclaw skills install --force      # 刷新内置 Skill，并清理已下架的旧版 Skill
-```
-
-Skill 内嵌在原生二进制中，安装时复制。升级 CLI 后重新运行 `yoooclaw skills install --force`，再重启 Agent 会话。
 
 ## 鉴权
 
@@ -675,7 +641,7 @@ dist-native/yoooclaw-darwin-arm64 --help
 | [internal/light](internal/light)                    | 灯效线协议、预设、发送器 |
 | [internal/skills](internal/skills)                  | 内置 Skill 列举 / 安装到 Agent skills 目录 |
 
-发布产物全部由 Go 代码经 `scripts/build-go.sh` 生成（npm 平台子包 + 原生二进制）；早期的 TypeScript 实现已下线，历史可在 git 记录中查阅。
+发布流程通过 `scripts/build-go.sh` 从 Go 源码构建原生二进制。早期的 TypeScript 实现可在 Git 历史中查阅。
 
 ## License
 

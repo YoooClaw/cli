@@ -1,9 +1,8 @@
-# @yoooclaw/cli
+# YoooClaw CLI
 
 English | [简体中文](README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![npm version](https://img.shields.io/npm/v/@yoooclaw/cli.svg)](https://www.npmjs.com/package/@yoooclaw/cli)
 [![Go native](https://img.shields.io/badge/native-Go-00ADD8.svg)](https://go.dev/)
 
 yoooclaw is a standalone CLI — **it ships its own background daemon and does not depend on the openclaw client being online** — built for both humans and AI agents. It receives phone notifications locally, manages the Relay tunnel, handles recording ASR and light-effect rule evaluation, exposes unified `--format` output, and ships with an Agent Skill that works out of the box.
@@ -20,7 +19,7 @@ Service-oriented command tree, a three-tier command system, Agent-Native.
 - **Disk-only queries** — notification / voice-input / recording / image / captured web-page queries read directly from `~/.yoooclaw`, no daemon required
 - **Unified output contract** — `--format json|pretty|table|ndjson`, success and failure share one channel with predictable structure; local CLI errors return a non-zero exit code, and Raw/daemon HTTP responses should be checked against both `ok` and HTTP status
 - **Credential security** — OS keychain storage by default, multi api-key management, gateway token auth for local ingest
-- **Native Go binary** — a thin npm launcher + platform subpackages, or install the native binary directly; full macOS / Linux / Windows support
+- **Native Go binary** — available for macOS, Linux, and Windows
 
 ## Capabilities at a Glance
 
@@ -47,27 +46,11 @@ Service-oriented command tree, a three-tier command system, Agent-Native.
 
 ## Installation & Quickstart
 
-Two distribution channels with **identical functionality** — pick whichever fits. The npm package is now a very thin Node launcher; the actual work is done by the native Go binary installed via optionalDependencies. The direct-install channel skips Node entirely and downloads the same Go binary.
+The native installer provides the `yoooclaw` and `yc` commands. macOS and Linux support x64 and ARM64. Windows uses the x64 binary, including on ARM devices through Windows x64 emulation.
 
-**Platform support**: the npm channel supports `darwin/linux` `x64+arm64` and `win32-x64` (the launcher needs Node ≥ 18); native direct install supports `darwin/linux` `x64+arm64` and Windows x64 (Windows on ARM uses the OS x64 compatibility layer). On Windows, credentials are stored in plaintext at `~/.yoooclaw/credentials.json` (no OS keychain hardening — `yoooclaw doctor` will warn about this), and the daemon shuts down gracefully over HTTP.
+### Windows
 
-### Channel A — npm (thin Node launcher + platform Go binary)
-
-```bash
-# No install needed (always pulls the latest version)
-npx @yoooclaw/cli --help
-
-# Global install (provides both the yoooclaw and yc commands)
-npm i -g @yoooclaw/cli
-yoooclaw --help
-yc --help
-```
-
-### Channel B — Native binary (no Node required)
-
-A single-file Go executable — lighter cold-start and resource footprint than the older TS/Bun implementation.
-
-One-command install on Windows PowerShell 5.1+, with no Node/npm or administrator rights required:
+Run the following command in PowerShell 5.1 or later. It requires no administrator privileges.
 
 ```powershell
 irm https://artifact.yoooclaw.com/cli/install.ps1 | iex
@@ -76,24 +59,26 @@ irm https://artifact.yoooclaw.com/cli/install.ps1 | iex
 It installs `yoooclaw.exe` / `yc.exe` under `%LOCALAPPDATA%\YoooClaw\bin` and adds that directory to the current user's PATH. To pin a version or overwrite an existing installation:
 
 ```powershell
-& ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.12.0 -Force
+& ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.19.0 -Force
 ```
 
-If an older `npm i -g @yoooclaw/cli` installation is detected, the installer first verifies the new native CLI and then runs `npm uninstall -g @yoooclaw/cli`. Pass `-KeepNpm` to retain it. An npm cleanup failure never rolls back a verified native installation.
+If a legacy global npm installation is detected, the installer first verifies the new native CLI and then runs `npm uninstall -g @yoooclaw/cli`. Pass `-KeepNpm` to retain it. An npm cleanup failure never rolls back a verified native installation.
 
-macOS / Linux:
+Windows stores credentials in plaintext at `~/.yoooclaw/credentials.json`. `yoooclaw doctor` reports this, and the daemon supports graceful shutdown over HTTP.
+
+### macOS / Linux
 
 ```bash
-# Auto-detect platform, download, verify sha256, install to ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/YoooClaw/cli/master/scripts/install.sh | sh
+# Detect the platform and verify the binary checksum
+curl -fsSL https://artifact.yoooclaw.com/cli/install.sh | sh
 
 # Opt in if you want the installer to add its bin directory to your shell PATH
-curl -fsSL https://raw.githubusercontent.com/YoooClaw/cli/master/scripts/install.sh \
+curl -fsSL https://artifact.yoooclaw.com/cli/install.sh \
   | sh -s -- --modify-path
 
 # Pin a version / install directory / force overwrite
-curl -fsSL https://raw.githubusercontent.com/YoooClaw/cli/master/scripts/install.sh \
-  | sh -s -- --version 0.2.0-beta.2 --dir ~/bin --force
+curl -fsSL https://artifact.yoooclaw.com/cli/install.sh \
+  | sh -s -- --version 0.19.0 --dir ~/bin --force
 ```
 
 The Unix installer does not modify shell startup files by default; pass `--modify-path` to opt in.
@@ -162,24 +147,15 @@ yoooclaw skills install
 
 ## Agent Skills
 
-> **Recommended pairing: [YoooClaw/skills](https://github.com/YoooClaw/skills).** The `yoooclaw-cli` Skill distributed from that repo packages command routing, the `--format` output contract, daemon dependencies, and error handling into an agent-facing "instruction manual", so Codex / Claude Code and similar agents understand how to call `yoooclaw` out of the box. Install the CLI first, then the Skill:
+The CLI ships with [built-in Skills](skills/). After installing the CLI, list the Skills in your version and run the install command for the agent you use.
 
-```bash
-# 1. Install the CLI (prerequisite)
-npm install -g @yoooclaw/cli
-
-# 2. Install the yoooclaw-cli Skill — Codex + Claude Code
-npx skills@latest add YoooClaw/skills --skill yoooclaw-cli --global --agent codex --agent claude-code --copy --yes
-
-# Install for just one agent: pass a single --agent
-npx skills@latest add YoooClaw/skills --skill yoooclaw-cli --global --agent claude-code --copy --yes
+```sh
+yoooclaw skills list
+yoooclaw skills install --agent codex    # Codex
+yoooclaw skills install --agent claude   # Claude Code
 ```
 
-> For Hermes Agent, use `hermes skills install https://raw.githubusercontent.com/YoooClaw/skills/main/yoooclaw-cli/SKILL.md`. Restart the agent session after installing so it can be discovered.
-
-### Built-in Skill (bundled in this repo)
-
-This repo bundles several Skills under [skills/](skills/) that teach agents to call `yoooclaw` directly. Use `yoooclaw skills install` to copy the embedded Skills into an agent's discovery directory.
+Use `yoooclaw skills targets` to see the installation directories. After upgrading the CLI, rerun the install command for the same agent with `--force`, then restart the agent session.
 
 | Skill                           | Description |
 | ------------------------------- | ----------- |
@@ -189,18 +165,9 @@ This repo bundles several Skills under [skills/](skills/) that teach agents to c
 | `yoooclaw-voice-hotwords`       | Lists, adds, and removes cloud speech-recognition hotwords |
 | `yoooclaw-light`                | Plays one-shot light effects and manages persistent “notification → light effect” rules through the standalone CLI |
 | `yoooclaw-todo`                 | Query, create, edit, complete / reopen and delete personal todos; default for generic schedule / todo requests, confirms before deletion |
+| `yoooclaw-data`                 | Stores files, text, and binary data and finds saved items by metadata, tags, source, or time |
 | `yoooclaw-data-transfer`        | Migrates data via OSS task IDs or local packages (notifications, recordings, web pages, optional audio/images) between environments; packages interoperate with the OpenClaw plugin `ntf transfer` |
 | `yoooclaw-tunnel-debug`         | Debugs auth, daemon, ingest, Relay WebSocket, and phone-side synchronization failures (🟡) |
-
-```bash
-yoooclaw skills list                 # List Skills bundled with this package
-yoooclaw skills targets              # View supported agent targets and detection results
-yoooclaw skills install              # Auto-detect the sole agent and copy-install
-yoooclaw skills install --agent claude
-yoooclaw skills install --force      # Refresh bundled Skills and remove retired ones
-```
-
-Skills are embedded in the native binary and copied during installation. After upgrading the CLI, rerun `yoooclaw skills install --force`, then restart the agent session.
 
 ## Authentication
 
@@ -597,7 +564,7 @@ Full documentation lives at [yc-docs/src/cli](https://github.com/YoooClaw/yc-doc
 | [internal/light](internal/light)                        | light-effect wire protocol, presets, sender |
 | [internal/skills](internal/skills)                      | built-in Skill listing / installation into agent skills directories |
 
-All release artifacts are generated from the Go source via `scripts/build-go.sh` (npm platform subpackages + native binaries); the earlier TypeScript implementation has been retired and remains available only in git history.
+The release workflow builds the native binaries from Go source with `scripts/build-go.sh`. The former TypeScript implementation is available in the Git history.
 
 ## License
 
