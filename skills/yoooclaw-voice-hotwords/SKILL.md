@@ -13,6 +13,8 @@ Run `yoooclaw voice hotwords list --format json` and read `text` from each entry
 
 Use JSON for pagination and counts. NDJSON streams the current page's term records. Each JSON page's `count` is the number of terms in its `items` array. To report the dictionary size, sum `count` once per page in code.
 
+Answer the specific lookup first. For a single term, report just whether it was found. For a list or count, give the requested list or total, including an empty result. Close with a short invitation in the user's language, such as “You can tell me which words you'd like to add or remove.”
+
 ## Select terms from a source
 
 For “my last N days of context”, use `yoooclaw-context-query` to query original written sources within `--last-days N`, such as message senders and text, calendar event titles, and saved web pages. Honor any narrower source the user specifies. Exclude recording transcripts, recording summaries, and speech-to-text history when collecting candidates, including excerpts copied into those written sources. Repeated recognition errors can otherwise enter the dictionary as preferred spellings.
