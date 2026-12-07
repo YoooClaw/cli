@@ -13,7 +13,7 @@ Run `yoooclaw voice hotwords list --format json` and read `text` from each entry
 
 Use JSON for pagination and counts. NDJSON streams the current page's term records. Each JSON page's `count` is the number of terms in its `items` array. To report the dictionary size, sum `count` once per page in code.
 
-Give the list, count, or match result first, including when the dictionary is empty or the term was not found. Close with a short invitation in the user's language, such as “You can tell me which words you'd like to add or remove.”
+Answer the specific lookup first. For a single term, report just whether it was found. For a list or count, give the requested list or total, including an empty result. Close with a short invitation in the user's language, such as “You can tell me which words you'd like to add or remove.”
 
 ## Select terms from a source
 
