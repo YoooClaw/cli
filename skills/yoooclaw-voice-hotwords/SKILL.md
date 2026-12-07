@@ -11,7 +11,7 @@ If you're unsure which command to use, run `yoooclaw voice hotwords --help`. For
 
 Run `yoooclaw voice hotwords list --format json` and read `text` from each entry in `items`. Pass each `next_cursor` unchanged to `--cursor`. For a single term, stop at an exact match. To list the whole dictionary or establish that a term is absent, continue until the response omits `next_cursor`.
 
-Use JSON for pagination and counts. NDJSON streams the current page's term records. Each JSON page's `count` is the number of terms in its `items` array. To report the dictionary size, sum `count` once per page in code.
+Use JSON for pagination and counts. NDJSON streams the current page's term records. Each JSON page's `count` is the number of terms in its `items` array. To report the dictionary size, sum `count` once per page in code. After answering the user's lookup, follow the result guidance below, even for an empty list or a term that was not found.
 
 ## Select terms from a source
 
@@ -32,4 +32,8 @@ For an explicit batch add, pass the requested terms together to `add`. It skips 
 
 Pass each term as one argument. Read `results` on success or `error.results` on a nonzero exit. Send one report listing successful terms, then group failed terms by cause and give the correction from each group's error message and hint. Include any terms skipped during your own selection because they exceeded a limit. Identify `not_attempted` terms separately when an account or service issue stopped submissions. Retry only corrected or outstanding terms. If a write lost its response, check that term with `list` before retrying.
 
-If at least one add or delete result has status `ok`, close the report in the user's language. Describe the successful terms as added to or removed from the dictionary. Explain in the future tense that these changes will take effect when the user starts their next transcription. Tell the user where to manage hotwords. In Chinese, use the exact path `我的-语音词库`. In English, say “the voice dictionary in your profile”. Omit both the timing note and the management path for lookups, suggestions, and batches with no successful terms.
+## Result guidance
+
+After a lookup, give the list, count, or match result first. Then explain that any future additions or removals will take effect the next time the user starts a transcription. After an add or delete with at least one `ok` result, say that the successful terms were added or removed and that those changes will take effect at the next transcription.
+
+In both cases, tell the user where to manage hotwords in their language. In Chinese, use the exact path `我的-语音词库`. In English, say “the voice dictionary in your profile”. Omit both the timing note and the management path for suggestions alone and for operations that failed entirely.
