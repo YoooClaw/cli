@@ -13,6 +13,8 @@ Run `yoooclaw voice hotwords list --format json` and read `text` from each entry
 
 Use JSON for pagination and counts. NDJSON streams the current page's term records. Each JSON page's `count` is the number of terms in its `items` array. To report the dictionary size, sum `count` once per page in code.
 
+Answer the specific lookup first. For a single term, report just whether it was found. For a list or count, give the requested list or total, including an empty result. Close with a short invitation in the user's language, such as “You can tell me which words you'd like to add or remove.”
+
 ## Select terms from a source
 
 For “my last N days of context”, use `yoooclaw-context-query` to query original written sources within `--last-days N`, such as message senders and text, calendar event titles, and saved web pages. Honor any narrower source the user specifies. Exclude recording transcripts, recording summaries, and speech-to-text history when collecting candidates, including excerpts copied into those written sources. Repeated recognition errors can otherwise enter the dictionary as preferred spellings.
@@ -31,3 +33,5 @@ For an explicit batch add, pass the requested terms together to `add`. It skips 
 | Remove terms | `yoooclaw voice hotwords delete "Sail" "North Star" --format json` | A term that is already absent also counts as success. |
 
 Pass each term as one argument. Read `results` on success or `error.results` on a nonzero exit. Send one report listing successful terms, then group failed terms by cause and give the correction from each group's error message and hint. Include any terms skipped during your own selection because they exceeded a limit. Identify `not_attempted` terms separately when an account or service issue stopped submissions. Retry only corrected or outstanding terms. If a write lost its response, check that term with `list` before retrying.
+
+If at least one add or delete result has status `ok`, close the report in the user's language. Describe the successful terms as added to or removed from the dictionary. Explain in the future tense that these changes will take effect when the user starts their next transcription. Tell the user where to manage hotwords. In Chinese, use the exact path `我的-语音词库`. In English, say “the voice dictionary in your profile”. Omit both the timing note and the management path for lookups, suggestions, and batches with no successful terms.
