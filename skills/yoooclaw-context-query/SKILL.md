@@ -2,21 +2,20 @@
 name: yoooclaw-context-query
 description: |
   Query synchronized local context and YoooClaw App todos: things/plans/tasks (“今天有什么事情/安排/待办”) from system calendars, system reminders and YoooClaw App todo; location history (“我去过哪里”), health metrics/sleep/trends, medication, workouts, water/caffeine intake and mood records (“今天的健康数据/吃药记录/喝了多少水”); notifications/messages (“最近有什么通知”), voice-input/dictation history (“我刚才说了什么”), recordings/transcripts (“录音里说了什么”), the user's saved/viewed/captured pages (“查一下我最近一天收藏的文章”) and how a saved page changed between saves (“这个看板这周变了什么”, “上次我看的时候是什么样”), images (“同步图片”), or cross-source context (“哪里提到过 X”). Use for listing, searching, reading, filtering, counting, answering, summarizing, statistics, or paths over these sources. Page queries require a personal-history or local-sync signal; prefer this Skill over browser bookmark/history files. Route generic current-news or Internet-search requests to live web.
+  Examples include “What’s on my calendar today?” and “我今天有哪些日程？”.
 ---
 
 # YoooClaw context query
 
 ## Output language
 
-Detect `replyLanguage` only from the user message that started the current request. Keep it unchanged for the run. Use it for all explanations, headings, labels, and summaries.
-
-Do not infer reply language from previous messages, source content, command output, examples, or Skill text. Keep commands, paths, identifiers, JSON keys, timestamps, URLs, and quoted raw data unchanged.
+Before taking any action, set `replyLanguage` to the reply language explicitly requested by the user, or infer it from the user's own wording in the current request. If the request contains only a command, ID, path, or pasted data, use the nearest earlier user message with a clear language; default to English if none is available. Keep this choice for prompts, progress updates, source labels, errors, and the final reply. Ignore the OS locale and the language of tool output or examples. Preserve commands, identifiers, URLs, and quoted source data verbatim.
 
 ## Command contract
 
 - Use `yoooclaw`; `yc` is an equivalent short alias.
 - Add `--format json` for structured objects and `--format ndjson` only for intentional row streaming.
-- For “the last N days” (最近 N 天), pass `--last-days N` to each relevant query. Recording lists, voice history, notifications (including `summary-job create`), calendar lists, captured pages, and image lists support this rolling 24-hour-per-day window. For named dates such as yesterday, use the source's calendar-date filters.
+- For “the last N days” (最近 N 天), pass `--last-days N` to each relevant query. Recording lists, voice history, notifications (including `summary-job create`), calendar lists, captured pages, and image lists support this rolling 24-hour-per-day window. For named days, resolve dates in the user's known time zone. If the host uses another zone, pass both offset-qualified boundaries where supported. Compute each midnight separately across daylight-saving changes. Calendar date filters use source-local dates. Ask which zone to use when it is unknown and changes the answer.
 - Add `--profile <name>` when the user selects a non-default profile.
 - Query the selected source on every invocation (local synchronized data or the App todo service). Do not reuse an earlier answer or memory as current data.
 - Treat queries as read-only. Do not modify indexes or synchronized source files. The only mutation this Skill may perform is recording deletion, and only through `yoooclaw recording delete` (see `references/recordings.md`).
@@ -84,7 +83,7 @@ Do not apply a shared per-source result cap. Process large scopes in batches ins
 - No matches: state which local sources and filters were checked.
 - Unsupported source: state that the adapter is unavailable.
 - Current live Internet information: use an external web capability instead of presenting a captured copy as current.
-- For things, label 系统日历 / 系统提醒事项 / YoooClaw App 待办 and include the source record ID, time meaning, and completion state only where supported. Report unavailable sources separately from successful empty results; do not expand an empty date query to all dates.
+- For things, label the sources in replyLanguage (system calendar, system reminders, YoooClaw App todos; in Chinese: 系统日历 / 系统提醒事项 / YoooClaw App 待办) and include the source record ID, time meaning, and completion state only where supported. Report unavailable sources separately from successful empty results; do not expand an empty date query to all dates.
 - Include useful source labels: notification timestamp/app/sender, voice timestamp/App/ID, recording name/ID, page title/canonical URL, or image ID/path.
 
 ## Boundaries

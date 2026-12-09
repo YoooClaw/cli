@@ -14,25 +14,25 @@ import (
 )
 
 func newAuthCmd() *cobra.Command {
-	c := &cobra.Command{Use: "auth", Short: "凭据与鉴权 🟢/🟡"}
+	c := &cobra.Command{Use: "auth", Short: "Credentials and authentication 🟢/🟡"}
 
-	setKey := &cobra.Command{Use: "set-api-key <key>", Short: "设置/轮换 account 级 default api-key（- 从 stdin 读）🟢", Args: cobra.ExactArgs(1), RunE: run(authSetAPIKey)}
-	setKey.Flags().Bool("keychain", false, "写入 OS keychain 而非文件")
+	setKey := &cobra.Command{Use: "set-api-key <key>", Short: "Set or rotate the default account API key (- reads stdin)", Args: cobra.ExactArgs(1), RunE: run(authSetAPIKey)}
+	setKey.Flags().Bool("keychain", false, "Store credentials in the OS keychain")
 
-	addKey := &cobra.Command{Use: "add-api-key <key>", Short: "新增一条 multi-key api-key（- 从 stdin 读）🟢", Args: cobra.ExactArgs(1), RunE: run(authAddAPIKey)}
+	addKey := &cobra.Command{Use: "add-api-key <key>", Short: "Add a named API key (- reads stdin)", Args: cobra.ExactArgs(1), RunE: run(authAddAPIKey)}
 	addKey.Flags().String("label", "", "api-key label（[a-z0-9-]{1,32}）")
-	addKey.Flags().Bool("default", false, "设为 default key")
-	addKey.Flags().Bool("force", false, "label 已存在时覆盖")
+	addKey.Flags().Bool("default", false, "Make this the default key")
+	addKey.Flags().Bool("force", false, "Replace an existing label")
 
-	listKeys := &cobra.Command{Use: "list-api-keys", Short: "列出 api-key 条目（key 自动遮罩）🟢", Args: cobra.NoArgs, RunE: run(authListAPIKeys)}
-	rmKey := &cobra.Command{Use: "remove-api-key <label>", Short: "删除指定 label 的 api-key 🟢", Args: cobra.ExactArgs(1), RunE: run(authRemoveAPIKey)}
-	setDefault := &cobra.Command{Use: "set-default-api-key <label>", Short: "切换 default api-key 🟢", Args: cobra.ExactArgs(1), RunE: run(authSetDefaultAPIKey)}
+	listKeys := &cobra.Command{Use: "list-api-keys", Short: "List masked API keys", Args: cobra.NoArgs, RunE: run(authListAPIKeys)}
+	rmKey := &cobra.Command{Use: "remove-api-key <label>", Short: "Remove the API key with the specified label 🟢", Args: cobra.ExactArgs(1), RunE: run(authRemoveAPIKey)}
+	setDefault := &cobra.Command{Use: "set-default-api-key <label>", Short: "Switch the default API key 🟢", Args: cobra.ExactArgs(1), RunE: run(authSetDefaultAPIKey)}
 
-	rotate := &cobra.Command{Use: "token-rotate", Short: "生成新 gateway token；daemon 在跑时随后 restart 生效 🟢", Args: cobra.NoArgs, RunE: run(authTokenRotate)}
-	rotate.Flags().String("length", "32", "token 字节长度")
+	rotate := &cobra.Command{Use: "token-rotate", Short: "Generate a gateway token. Restart a running daemon to apply it 🟢", Args: cobra.NoArgs, RunE: run(authTokenRotate)}
+	rotate.Flags().String("length", "32", "Token length in bytes")
 
-	status := &cobra.Command{Use: "status", Short: "显示鉴权状态（本地检查，不调 daemon）🟢", Args: cobra.NoArgs, RunE: run(authStatus)}
-	check := &cobra.Command{Use: "check", Short: "端到端鉴权体检（调 daemon /daemon/status）🟡", Args: cobra.NoArgs, RunE: run(authCheck)}
+	status := &cobra.Command{Use: "status", Short: "Inspect local authentication status", Args: cobra.NoArgs, RunE: run(authStatus)}
+	check := &cobra.Command{Use: "check", Short: "Check authentication through the daemon status endpoint", Args: cobra.NoArgs, RunE: run(authCheck)}
 
 	c.AddCommand(setKey, addKey, listKeys, rmKey, setDefault, rotate, status, check)
 	return c
@@ -47,7 +47,7 @@ func readKeyArg(arg string) (string, error) {
 		arg = strings.TrimSpace(s)
 	}
 	if arg == "" {
-		return "", errs.New(errs.CodeInvalidArgument, "api-key 不能为空")
+		return "", errs.New(errs.CodeInvalidArgument, "API key cannot be empty")
 	}
 	return arg, nil
 }
@@ -64,7 +64,7 @@ func authSetAPIKey(_ *clictx.Context, cmd *cobra.Command, args []string) (any, e
 	out := map[string]any{
 		"ok": true, "source": result.Source, "location": result.Location, "label": result.Label,
 		"masked": creds.MaskSecret(result.Value),
-		"hint":   "插件 / CLI / daemon 共用同一份；daemon 在跑时会经文件 watch 热生效",
+		"hint":   "The plugin, CLI, and daemon share this key. A running daemon watches for changes",
 	}
 	if warning := creds.APIKeyShapeWarning(key); warning != "" {
 		out["warning"] = warning
@@ -79,7 +79,7 @@ func authAddAPIKey(_ *clictx.Context, cmd *cobra.Command, args []string) (any, e
 	}
 	label := flagStr(cmd, "label")
 	if label == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "--label 必填")
+		return nil, errs.New(errs.CodeInvalidArgument, "--label is required")
 	}
 	before := creds.ResolveAPIKeyEntries()
 	result, err := creds.AddAPIKey(key, label, flagBool(cmd, "default"), flagBool(cmd, "force"))
@@ -93,7 +93,7 @@ func authAddAPIKey(_ *clictx.Context, cmd *cobra.Command, args []string) (any, e
 		"source": result.Source, "location": result.Location, "masked": creds.MaskSecret(key),
 		"shadowedKeychainPresent": after.ShadowedKeychainPresent,
 		"migratedLegacyApiKey":    before.Mode == "legacy-file-single",
-		"hint":                    "daemon 在跑时会经文件 watch 热生效；watch 不可靠时执行 yc daemon reload",
+		"hint":                    "The daemon watches for changes. Run yc daemon reload if it misses an update",
 	}
 	if warning := creds.APIKeyShapeWarning(key); warning != "" {
 		out["warning"] = warning
@@ -200,8 +200,8 @@ func authStatus(ctx *clictx.Context, _ *cobra.Command, _ []string) (any, error) 
 
 func authTokenRotate(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	if !config.Exists(ctx.Paths) {
-		return nil, errs.New(errs.CodeConfigInvalid, "profile `"+ctx.Profile+"` 尚未初始化",
-			map[string]any{"hint": "先运行 yoooclaw config init"})
+		return nil, errs.New(errs.CodeConfigInvalid, "profile `"+ctx.Profile+"` has not been initialized",
+			map[string]any{"hint": "Run yoooclaw config init first"})
 	}
 	cfg, err := config.Load(ctx.Paths)
 	if err != nil {
@@ -211,7 +211,7 @@ func authTokenRotate(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, 
 	if s := flagStr(cmd, "length"); s != "" {
 		n, convErr := strconv.Atoi(s)
 		if convErr != nil || n < 16 {
-			return nil, errs.New(errs.CodeInvalidArgument, "--length 至少 16 字节")
+			return nil, errs.New(errs.CodeInvalidArgument, "--length must be at least 16 bytes")
 		}
 		numBytes = n
 	}
@@ -221,9 +221,9 @@ func authTokenRotate(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, 
 		return nil, err
 	}
 	state := daemon.State(ctx.Paths)
-	hot := "daemon 未运行：下次启动即用新 token"
+	hot := "Daemon stopped. The new token takes effect at startup"
 	if state.Running {
-		hot = "daemon 在运行：请执行 yoooclaw daemon restart 使新 token 生效"
+		hot = "Run yoooclaw daemon restart to apply the new token"
 	}
 	return map[string]any{"ok": true, "token": token, "source": written.Source, "location": written.Location, "hint": hot}, nil
 }

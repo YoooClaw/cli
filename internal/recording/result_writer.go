@@ -154,9 +154,9 @@ func HandleRecordingResultWrite(params ResultWriteParams, storage *Storage, logg
 		if !ok {
 			return ResultWriteResult{}, fmt.Errorf("Recording not found: %s", recordingID)
 		}
-		logger.Info(diagnostics.SafeLogText("[recording-result] 录音不存在，已按结果写入新建: " + recordingID +
+		logger.Info(diagnostics.SafeLogText("[recording-result] recording missing; created from result: " + recordingID +
 			", client=" + entry.ClientLabel))
-		logger.Info(diagnostics.SafeLogText("[recording-result] 录音时间已入库: " + recordingID +
+		logger.Info(diagnostics.SafeLogText("[recording-result] recorded time saved: " + recordingID +
 			", created_at=" + entry.Metadata.CreatedAt + ", source=" + timeSource))
 	} else {
 		// 已有录音：来源 label 以本次推送为准，顺带把早期写成 default 的老数据纠回来。
@@ -167,7 +167,7 @@ func HandleRecordingResultWrite(params ResultWriteParams, storage *Storage, logg
 				return ResultWriteResult{}, err
 			}
 			entry, _ = storage.FindByID(recordingID)
-			logger.Info(diagnostics.SafeLogText("[recording-result] 录音来源已更新: " + recordingID + ", client=" + clientLabel))
+			logger.Info(diagnostics.SafeLogText("[recording-result] recording source updated: " + recordingID + ", client=" + clientLabel))
 		}
 		if merged, timeSource, changed := mergeResultMetadata(entry.Metadata, params); changed {
 			if err := storage.updateEntry(recordingID, func(current *Entry) {
@@ -177,7 +177,7 @@ func HandleRecordingResultWrite(params ResultWriteParams, storage *Storage, logg
 			}
 			entry, _ = storage.FindByID(recordingID)
 			if timeSource != "" {
-				logger.Info(diagnostics.SafeLogText("[recording-result] 录音时间已更新: " + recordingID +
+				logger.Info(diagnostics.SafeLogText("[recording-result] recorded time updated: " + recordingID +
 					", created_at=" + entry.Metadata.CreatedAt + ", source=" + timeSource))
 			}
 		}
@@ -431,7 +431,7 @@ func writeResultTranscript(recordingID string, meta Metadata, t ResultTranscript
 	if err := storage.SetTitle(recordingID, title); err != nil {
 		return "", nil, err
 	}
-	logger.Info(diagnostics.SafeLogText("[recording-result] 转录文本已写入: " + recordingID))
+	logger.Info(diagnostics.SafeLogText("[recording-result] transcript written: " + recordingID))
 
 	return title, ExtractSourceTextListFromDocument(doc), nil
 }
@@ -454,7 +454,7 @@ func writeResultSummary(recordingID string, sm ResultSummary, storage *Storage, 
 	if err := storage.SetSummaryFile(recordingID, name); err != nil {
 		return "", err
 	}
-	logger.Info(diagnostics.SafeLogText("[recording-result] 总结已写入: " + recordingID))
+	logger.Info(diagnostics.SafeLogText("[recording-result] summary written: " + recordingID))
 	return strings.TrimSpace(markdown), nil
 }
 
@@ -464,17 +464,17 @@ func downloadResultAudio(recordingID, ossURL string, storage *Storage, logger Lo
 
 	current, err := storage.SetResultAudioDownloading(recordingID, ossURL)
 	if err != nil {
-		logger.Error(diagnostics.SafeLogText("[recording-result] 音频下载状态写入失败: " + err.Error() + ": " + recordingID))
+		logger.Error(diagnostics.SafeLogText("[recording-result] cannot save audio download status: " + err.Error() + ": " + recordingID))
 		return
 	}
 	if !current {
-		logger.Info(diagnostics.SafeLogText("[recording-result] 音频已存在或 OSS URL 已更新，跳过重复任务: " + recordingID))
+		logger.Info(diagnostics.SafeLogText("[recording-result] audio exists or OSS URL changed; skipping duplicate job: " + recordingID))
 		return
 	}
 	dest := storage.AudioFilePath(recordingID, ossURL)
 	staged := dest + ".incoming"
 	defer os.Remove(staged)
-	logger.Info(diagnostics.SafeLogText("[recording-result] 开始下载音频: " + recordingID))
+	logger.Info(diagnostics.SafeLogText("[recording-result] downloading audio: " + recordingID))
 	downloadOpts := opts.DownloadOptions
 	entry, _ := storage.FindByID(recordingID)
 	isCurrent := func() bool {
@@ -506,9 +506,9 @@ func downloadResultAudio(recordingID, ossURL string, storage *Storage, logger Lo
 		if initialErr == nil && (initial.ExpiresAt.IsZero() || initial.ExpiresAt.After(time.Now().Add(downloadLinkRefreshWindow))) {
 			downloadOpts.InitialLink = &initial
 		} else if initialErr == nil {
-			logger.Warn(diagnostics.SafeLogText("[recording-result] 初始签名链接有效期不足，使用原始链接: " + recordingID))
+			logger.Warn(diagnostics.SafeLogText("[recording-result] signed URL expires too soon; using original URL: " + recordingID))
 		} else {
-			logger.Warn(diagnostics.SafeLogText("[recording-result] 初始签名链接刷新失败，使用原始链接: " + safeDownloadError(initialErr) + ": " + recordingID))
+			logger.Warn(diagnostics.SafeLogText("[recording-result] signed URL refresh failed; using original URL: " + safeDownloadError(initialErr) + ": " + recordingID))
 		}
 	}
 	result := DownloadFile(ossURL, staged, logger, downloadOpts)
@@ -516,15 +516,15 @@ func downloadResultAudio(recordingID, ossURL string, storage *Storage, logger Lo
 		return
 	}
 	if !result.OK {
-		message := "音频下载失败: " + result.Error
+		message := "Audio download failed: " + result.Error
 		logger.Error(diagnostics.SafeLogText("[recording-result] " + message + ": " + recordingID))
 		applied, setErr := storage.SetResultAudioFailedWithCode(recordingID, ossURL, message, result.ErrorCode)
 		if setErr != nil {
-			logger.Error(diagnostics.SafeLogText("[recording-result] 音频失败状态写入失败: " + setErr.Error() + ": " + recordingID))
+			logger.Error(diagnostics.SafeLogText("[recording-result] cannot save audio failure status: " + setErr.Error() + ": " + recordingID))
 			return
 		}
 		if !applied {
-			logger.Info(diagnostics.SafeLogText("[recording-result] OSS URL 已更新，忽略旧音频失败结果: " + recordingID))
+			logger.Info(diagnostics.SafeLogText("[recording-result] OSS URL changed; ignoring stale audio failure: " + recordingID))
 			return
 		}
 		emitResultDownloadStatus(recordingID, storage, logger, opts.NotifyStatus)
@@ -534,14 +534,14 @@ func downloadResultAudio(recordingID, ossURL string, storage *Storage, logger Lo
 		recordingID, ossURL, staged, AudioFilename(recordingID, ossURL),
 	)
 	if setErr != nil {
-		logger.Error(diagnostics.SafeLogText("[recording-result] 音频成功状态写入失败: " + setErr.Error() + ": " + recordingID))
+		logger.Error(diagnostics.SafeLogText("[recording-result] cannot save audio success status: " + setErr.Error() + ": " + recordingID))
 		return
 	}
 	if !applied {
-		logger.Info(diagnostics.SafeLogText("[recording-result] OSS URL 已更新，忽略旧音频成功结果: " + recordingID))
+		logger.Info(diagnostics.SafeLogText("[recording-result] OSS URL changed; ignoring stale audio success: " + recordingID))
 		return
 	}
-	logger.Info(diagnostics.SafeLogText("[recording-result] 音频已更新: " + recordingID))
+	logger.Info(diagnostics.SafeLogText("[recording-result] audio updated: " + recordingID))
 	emitResultDownloadStatus(recordingID, storage, logger, opts.NotifyStatus)
 }
 
@@ -562,13 +562,13 @@ func RecoverMissingResultAudio(storage *Storage, logger Logger, opts SyncOptions
 			}
 			retry, err := storage.prepareResultAudioRecovery(entry)
 			if err != nil {
-				logger.Error(diagnostics.SafeLogText("[recording-recovery] 音频补偿状态写入失败: " + entry.ID + ", " + err.Error()))
+				logger.Error(diagnostics.SafeLogText("[recording-recovery] cannot save recovery status: " + entry.ID + ", " + err.Error()))
 				continue
 			}
 			if !retry {
 				continue
 			}
-			logger.Info(diagnostics.SafeLogText("[recording-recovery] 补偿缺失音频: " + entry.ID))
+			logger.Info(diagnostics.SafeLogText("[recording-recovery] recovering missing audio: " + entry.ID))
 			downloadResultAudio(entry.ID, ossURL, storage, logger, opts)
 		}
 	}()
@@ -614,7 +614,7 @@ func emitResultStatus(recordingID string, storage *Storage, logger Logger, notif
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
-			logger.Error(diagnostics.SafeLogText(fmt.Sprintf("[recording-result] 状态事件发送失败: %s, %v", recordingID, rec)))
+			logger.Error(diagnostics.SafeLogText(fmt.Sprintf("[recording-result] event delivery failed: %s, %v", recordingID, rec)))
 		}
 	}()
 	notify(event)
@@ -648,11 +648,11 @@ func joinSegmentTexts(segments []TranscriptSegment) string {
 func buildResultTranscriptMarkdown(meta Metadata, title, text string, segments []TranscriptSegment) string {
 	var lines []string
 	lines = append(lines, "# "+title, "")
-	lines = append(lines, "> 录音名称："+meta.Name)
-	lines = append(lines, "> 时长："+formatDuration(meta.DurationSec))
-	lines = append(lines, "> 创建时间："+meta.CreatedAt)
+	lines = append(lines, "> Recording: "+meta.Name)
+	lines = append(lines, "> Duration: "+formatDuration(meta.DurationSec))
+	lines = append(lines, "> Created: "+meta.CreatedAt)
 	if len(meta.Markers) > 0 {
-		lines = append(lines, fmt.Sprintf("> 关键点数：%d", len(meta.Markers)))
+		lines = append(lines, fmt.Sprintf("> Key points: %d", len(meta.Markers)))
 	}
 	lines = append(lines, "", "---", "")
 
@@ -684,11 +684,11 @@ func buildStructuredSummaryMarkdown(raw json.RawMessage) string {
 	case string:
 		return val
 	case map[string]any:
-		lines := []string{"# 总结", ""}
-		appendSummarySection(&lines, "结论", val["decisions"])
-		appendSummarySection(&lines, "待办", val["todos"])
-		appendSummarySection(&lines, "风险", val["risks"])
-		appendSummarySection(&lines, "未决问题", val["openQuestions"])
+		lines := []string{"# Summary", ""}
+		appendSummarySection(&lines, "Conclusions", val["decisions"])
+		appendSummarySection(&lines, "Todos", val["todos"])
+		appendSummarySection(&lines, "Risks", val["risks"])
+		appendSummarySection(&lines, "Open questions", val["openQuestions"])
 		if len(lines) == 2 {
 			pretty, _ := json.MarshalIndent(v, "", "  ")
 			lines = append(lines, "```json", string(pretty), "```")

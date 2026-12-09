@@ -19,7 +19,7 @@ func retry(ctx context.Context, fn func() error) error {
 	var err error
 	for attempt := 0; attempt < 4; attempt++ {
 		if ctx.Err() != nil {
-			return failure("CANCELLED", "迁移已取消或超时")
+			return failure("CANCELLED", "Migration cancelled or timed out")
 		}
 		if err = fn(); err == nil {
 			return nil
@@ -29,7 +29,7 @@ func retry(ctx context.Context, fn func() error) error {
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return failure("CANCELLED", "迁移已取消或超时")
+				return failure("CANCELLED", "Migration cancelled or timed out")
 			case <-timer.C:
 			}
 		}
@@ -71,11 +71,11 @@ func (c *Client) Upload(ctx context.Context, path string) (*Receipt, error) {
 			return &uploadCompletion{taskID: receipt.TaskID, objectKey: receipt.ObjectKey, status: receipt.Status, fileSize: int64(receipt.FileSize)}, nil
 		},
 		contentType:         "application/gzip",
-		kind:                "迁移",
-		invalidFileMessage:  "迁移压缩包必须是非空普通文件",
-		sizeMismatchMessage: "上传确认的文件大小不匹配",
+		kind:                "Migration",
+		invalidFileMessage:  "Migration archive must be a nonempty regular file",
+		sizeMismatchMessage: "Upload confirmation size mismatch",
 		completeHint: func(task *UploadTask) string {
-			return "上传已完成，但确认失败；重试：yoooclaw transfer complete --task " + task.TaskID + " --object-key " + task.ObjectKey
+			return "Upload complete but confirmation failed. Retry with yoooclaw transfer complete --task " + task.TaskID + " --object-key " + task.ObjectKey
 		},
 	})
 	if err != nil {
@@ -142,7 +142,7 @@ func (c *Client) uploadFile(ctx context.Context, path string, plan uploadFilePla
 			if errors.As(e, &serviceErr) && (serviceErr.Code == "SecurityTokenExpired" || serviceErr.Code == "InvalidSecurityToken") {
 				provider.invalidate()
 			}
-			return failure("CLOUD_UPLOAD_FAILED", "OSS 上传未完成，任务 "+task.TaskID)
+			return failure("CLOUD_UPLOAD_FAILED", "OSS upload incomplete for task "+task.TaskID)
 		}
 		return nil
 	})
@@ -166,7 +166,7 @@ func (c *Client) uploadFile(ctx context.Context, path string, plan uploadFilePla
 		return nil, withUploadDiagnostics(failure("CLOUD_COMPLETE_FAILED", plan.completeHint(task)), diagnostics)
 	}
 	if completion.fileSize != info.Size() {
-		return nil, failure("CLOUD_SIZE_MISMATCH", plan.sizeMismatchMessage+"，任务 "+task.TaskID)
+		return nil, failure("CLOUD_SIZE_MISMATCH", plan.sizeMismatchMessage+", task "+task.TaskID)
 	}
 	return completion, nil
 }
@@ -177,7 +177,7 @@ func (c *Client) Download(ctx context.Context, id, path string) error {
 
 func (c *Client) download(ctx context.Context, id, path string, progress func(int64, int64, int64)) error {
 	if !ValidTaskID(id) {
-		return failure("INVALID_TASK", "迁移 taskId 无效")
+		return failure("INVALID_TASK", "Invalid migration taskId")
 	}
 	checkpoint := path + ".download"
 	if err := os.MkdirAll(checkpoint, 0700); err != nil {
@@ -194,7 +194,7 @@ func (c *Client) download(ctx context.Context, id, path string, progress func(in
 		client := newRenewingDownloadClient(c, id, link, time.Now)
 		e = ossdownload.Download(ctx, client, link.SignedURL, id, downloaded, checkpoint, 0, false, progress)
 		if e != nil {
-			return failure("CLOUD_DOWNLOAD_FAILED", "迁移包下载失败，任务 "+id)
+			return failure("CLOUD_DOWNLOAD_FAILED", "Migration package download failed for task "+id)
 		}
 		return nil
 	})

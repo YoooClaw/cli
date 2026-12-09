@@ -212,7 +212,7 @@ func Current(root string) Manager {
 	return newPlatformManager(root)
 }
 
-var ErrUnavailable = errors.New("当前环境没有可用的用户级服务管理器")
+var ErrUnavailable = errors.New("No user service manager is available")
 
 const (
 	serviceStatePollInterval = 50 * time.Millisecond
@@ -248,7 +248,7 @@ func waitForServiceStateWithin(status func() (Status, error), done func(Status) 
 func EnableBoot(m Manager) error {
 	boot, ok := m.(interface{ EnableBoot() error })
 	if !ok {
-		return errors.New("--boot 仅支持 Linux systemd 用户服务")
+		return errors.New("--boot requires a Linux systemd user service")
 	}
 	return boot.EnableBoot()
 }

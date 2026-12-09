@@ -16,7 +16,7 @@ import (
 func (s *server) handleReminderIngest(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, reminders.UploadLimit))
 	if err != nil {
-		writeJSON(w, 413, errBody("PAYLOAD_TOO_LARGE", "完整提醒事项快照超过大小限制，未更新"))
+		writeJSON(w, 413, errBody("PAYLOAD_TOO_LARGE", "Reminder snapshot exceeds size limit. Update skipped"))
 		return
 	}
 	body, err := reminders.Decode(raw)
@@ -32,7 +32,7 @@ func (s *server) handleReminderIngest(w http.ResponseWriter, r *http.Request) {
 	result, err := s.reminderStorage.Replace(body)
 	if err != nil {
 		s.logger.Error(fmt.Sprintf("[reminders] snapshot write failed: %v", err))
-		writeJSON(w, 500, errBody("REMINDERS_WRITE_FAILED", "提醒事项保存失败"))
+		writeJSON(w, 500, errBody("REMINDERS_WRITE_FAILED", "Cannot save reminders"))
 		return
 	}
 	if result.Applied && result.Changed {

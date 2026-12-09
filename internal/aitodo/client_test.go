@@ -17,7 +17,7 @@ func item() Fields {
 func serve(t *testing.T, fn func(string, Fields) (int, any)) (*Client, func()) {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || r.Header.Get("X-Api-Key-Id") != "test" || r.Header.Get("Accept-Language") == "" {
+		if r.Method != "POST" || r.Header.Get("X-Api-Key-Id") != "test" || r.Header.Get("Accept-Language") != "en" {
 			t.Error("invalid method/auth/language")
 		}
 		var b Fields

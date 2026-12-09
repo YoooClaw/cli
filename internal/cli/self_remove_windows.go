@@ -58,7 +58,7 @@ type windowsUserPathState struct {
 func removeNativeSelfBinary(exe string) (binaryRemovalResult, error) {
 	result := binaryRemovalResult{Removed: []string{}}
 	if !isWindowsNativeBinary(exe) {
-		result.Hint = "当前可执行文件不是 yoooclaw.exe 或 yc.exe，请手动删除二进制"
+		result.Hint = "Executable is neither yoooclaw.exe nor yc.exe. Remove the binary manually"
 		return result, nil
 	}
 	result.Warnings = append(result.Warnings, cleanupStaleWindowsUninstallFiles(exe)...)
@@ -66,7 +66,7 @@ func removeNativeSelfBinary(exe string) (binaryRemovalResult, error) {
 	installDir := filepath.Dir(filepath.Clean(exe))
 	pathBefore, pathRemoved, err := removeWindowsInstallDirFromUserPath(installDir)
 	if err != nil {
-		return result, fmt.Errorf("清理用户 PATH 中的安装目录失败：%w", err)
+		return result, fmt.Errorf("Cannot remove installation directory from user PATH: %w", err)
 	}
 
 	// 先删除没有在运行的命令副本，最后再移除当前进程对应的路径。若删除
@@ -78,7 +78,7 @@ func removeNativeSelfBinary(exe string) (binaryRemovalResult, error) {
 				continue
 			}
 			return result, restoreWindowsPathAfterRemovalFailure(
-				pathBefore, pathRemoved, fmt.Errorf("检查 %s 失败：%w", candidate, err),
+				pathBefore, pathRemoved, fmt.Errorf("Cannot inspect %s: %w", candidate, err),
 			)
 		}
 
@@ -91,7 +91,7 @@ func removeNativeSelfBinary(exe string) (binaryRemovalResult, error) {
 				result.Warnings = append(result.Warnings, warning)
 			}
 			if deferred {
-				result.Hint = "Windows 已将运行中的 CLI 移出安装目录；临时文件将在当前命令退出后清理"
+				result.Hint = "Windows moved the running CLI out of the installation directory. Temporary files will be removed after exit"
 			}
 		} else {
 			removeErr = os.Remove(candidate)
@@ -101,10 +101,10 @@ func removeNativeSelfBinary(exe string) (binaryRemovalResult, error) {
 		}
 		if removeErr != nil {
 			if rollbackErr := restoreWindowsAliases(exe, removedAliases); rollbackErr != nil {
-				removeErr = fmt.Errorf("%w；同时恢复命令别名失败：%v", removeErr, rollbackErr)
+				removeErr = fmt.Errorf("%w; also failed to restore the command alias: %v", removeErr, rollbackErr)
 			}
 			return result, restoreWindowsPathAfterRemovalFailure(
-				pathBefore, pathRemoved, fmt.Errorf("删除 %s 失败：%w", candidate, removeErr),
+				pathBefore, pathRemoved, fmt.Errorf("Cannot remove %s: %w", candidate, removeErr),
 			)
 		}
 		result.Removed = append(result.Removed, candidate)
@@ -120,7 +120,7 @@ func removeNativeSelfBinary(exe string) (binaryRemovalResult, error) {
 	}
 	if pathRemoved {
 		if err := broadcastWindowsEnvironmentChange(); err != nil {
-			result.Warnings = append(result.Warnings, "用户 PATH 已清理，但环境变更广播失败；请重新打开终端："+err.Error())
+			result.Warnings = append(result.Warnings, "User PATH updated, but broadcasting the change failed. Reopen the terminal: "+err.Error())
 		}
 	}
 	return result, nil
@@ -131,7 +131,7 @@ func restoreWindowsPathAfterRemovalFailure(before windowsUserPathState, changed 
 		return removeErr
 	}
 	if restoreErr := writeWindowsUserPath(before); restoreErr != nil {
-		return fmt.Errorf("%w；同时恢复用户 PATH 失败：%v", removeErr, restoreErr)
+		return fmt.Errorf("%w; restoring user PATH also failed: %v", removeErr, restoreErr)
 	}
 	return removeErr
 }
@@ -217,7 +217,7 @@ func readWindowsUserPath() (windowsUserPathState, error) {
 		return windowsUserPathState{}, os.NewSyscallError("RegQueryValueExW", err)
 	}
 	if valueType != syscall.REG_SZ && valueType != syscall.REG_EXPAND_SZ {
-		return windowsUserPathState{}, fmt.Errorf("用户 Path 注册表类型不受支持：%d", valueType)
+		return windowsUserPathState{}, fmt.Errorf("Unsupported user Path registry type: %d", valueType)
 	}
 	if size == 0 {
 		return windowsUserPathState{Exists: true, ValueType: valueType}, nil
@@ -326,13 +326,13 @@ func removeEmptyWindowsInstallDirs(installDir string) ([]string, error) {
 			continue
 		}
 		if err != nil {
-			return removed, fmt.Errorf("检查安装目录 %s 失败：%w", dir, err)
+			return removed, fmt.Errorf("Cannot inspect installation directory %s: %w", dir, err)
 		}
 		if len(entries) != 0 {
 			continue
 		}
 		if err := os.Remove(dir); err != nil {
-			return removed, fmt.Errorf("删除空安装目录 %s 失败：%w", dir, err)
+			return removed, fmt.Errorf("Cannot remove empty installation directory %s: %w", dir, err)
 		}
 		removed = append(removed, dir)
 	}
@@ -424,18 +424,18 @@ func removeWindowsExecutablePath(path string) (bool, string, error) {
 	}
 	pending, err := moveWindowsExecutableForDeferredRemoval(path)
 	if err != nil {
-		return false, "", fmt.Errorf("POSIX 删除失败：%v；移出安装目录重试失败：%w", posixErr, err)
+		return false, "", fmt.Errorf("POSIX deletion failed: %v; retry after relocation failed: %w", posixErr, err)
 	}
 	rebootErr := scheduleWindowsDeleteOnReboot(pending)
 	if helperErr := startWindowsRemovalHelper(pending); helperErr != nil {
 		if rebootErr == nil {
-			return true, "退出后清理助手无法启动；临时文件已安排在下次重启时删除", nil
+			return true, "Exit cleanup helper unavailable. Temporary files are scheduled for deletion at reboot", nil
 		}
 		restoreErr := os.Rename(pending, path)
 		if restoreErr != nil {
-			return false, "", fmt.Errorf("启动退出后清理任务失败：%v；重启清理安排失败：%v；恢复原路径失败：%w", helperErr, rebootErr, restoreErr)
+			return false, "", fmt.Errorf("Exit cleanup failed: %v; reboot cleanup failed: %v; restoring the original path failed: %w", helperErr, rebootErr, restoreErr)
 		}
-		return false, "", fmt.Errorf("启动退出后清理任务失败：%v；重启清理安排失败：%w", helperErr, rebootErr)
+		return false, "", fmt.Errorf("Exit cleanup failed: %v; reboot cleanup failed: %w", helperErr, rebootErr)
 	}
 	// The detached helper is the primary cleanup path. MOVEFILE_DELAY_UNTIL_REBOOT
 	// commonly requires elevated registry access, so its failure is not a user-
@@ -487,7 +487,7 @@ func cleanupStaleWindowsUninstallFilesIn(root string) []string {
 		return nil
 	}
 	if err != nil {
-		return []string{"无法检查历史卸载临时文件：" + err.Error()}
+		return []string{"Cannot inspect previous uninstall temporary files: " + err.Error()}
 	}
 	warnings := []string{}
 	for _, entry := range entries {
@@ -495,7 +495,7 @@ func cleanupStaleWindowsUninstallFilesIn(root string) []string {
 			continue
 		}
 		if err := os.Remove(filepath.Join(root, entry.Name())); err != nil {
-			warnings = append(warnings, "无法清理历史卸载临时文件 "+entry.Name()+"："+err.Error())
+			warnings = append(warnings, "Cannot remove previous uninstall temporary file "+entry.Name()+": "+err.Error())
 		}
 	}
 	if remaining, err := os.ReadDir(root); err == nil && len(remaining) == 0 {
@@ -606,7 +606,7 @@ func startWindowsRemovalHelperWith(path string, start func(string, bool) error) 
 		return nil
 	}
 	if fallbackErr := start(path, false); fallbackErr != nil {
-		return fmt.Errorf("breakaway 模式失败：%v；普通脱离模式失败：%w", breakawayErr, fallbackErr)
+		return fmt.Errorf("Breakaway mode failed: %v; detached mode failed: %w", breakawayErr, fallbackErr)
 	}
 	return nil
 }
@@ -624,9 +624,9 @@ func verifyWindowsPathRemoved(path string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("验证删除结果失败：%w", err)
+		return fmt.Errorf("Cannot verify deletion: %w", err)
 	}
-	return fmt.Errorf("删除调用返回后路径仍然存在")
+	return fmt.Errorf("Path still exists after deletion")
 }
 
 func windowsSyscallError(name string, err error) error {

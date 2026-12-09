@@ -101,7 +101,7 @@ class VideoInputsTests(unittest.TestCase):
                     self.assertEqual(caught.exception.code, 2)
                     request.assert_not_called()
                     if seconds in ('1.5', '2.0', 'abc', '2s'):
-                        self.assertIn('视频时长必须使用整数秒', errors.getvalue())
+                        self.assertIn('Video duration must be a whole number', errors.getvalue())
             for seconds in ('2', '30'):
                 args = ['video_generate.py', command, '--resolution', '480P', '--seconds', seconds]
                 response = {'credits': 100}

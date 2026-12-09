@@ -56,11 +56,11 @@ func ParseTime(value string) (time.Time, bool) {
 
 func parseIso(value, name string) (time.Time, error) {
 	if !isoRE.MatchString(value) {
-		return time.Time{}, errs.Newf(errs.CodeInvalidArgument, "%s 必须是 ISO 8601 时间，例如 2026-03-01T09:00:00+08:00", name)
+		return time.Time{}, errs.Newf(errs.CodeInvalidArgument, "%s must be an ISO 8601 timestamp, e.g. 2026-03-01T09:00:00Z", name)
 	}
 	t, ok := ParseTime(value)
 	if !ok {
-		return time.Time{}, errs.Newf(errs.CodeInvalidArgument, "%s 不是合法时间", name)
+		return time.Time{}, errs.Newf(errs.CodeInvalidArgument, "%s is not a valid time", name)
 	}
 	return t, nil
 }
@@ -71,7 +71,7 @@ func parseLimit(raw string, fallback int) (int, error) {
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n <= 0 {
-		return 0, errs.New(errs.CodeInvalidArgument, "--limit 必须是大于 0 的整数")
+		return 0, errs.New(errs.CodeInvalidArgument, "--limit must be a positive integer")
 	}
 	return n, nil
 }
@@ -79,7 +79,7 @@ func parseLimit(raw string, fallback int) (int, error) {
 // BuildQueryOptions 校验并构造 QueryOptions。
 func BuildQueryOptions(opts RawQueryOpts, defaultLimit int) (QueryOptions, error) {
 	if opts.ConversationType != "" && opts.ConversationType != "group" && opts.ConversationType != "private" {
-		return QueryOptions{}, errs.New(errs.CodeInvalidArgument, "--conversation-type 只能是 group 或 private")
+		return QueryOptions{}, errs.New(errs.CodeInvalidArgument, "--conversation-type must be group or private")
 	}
 	out := QueryOptions{
 		App: opts.App, Sender: opts.Sender, ConversationType: opts.ConversationType,
@@ -91,7 +91,7 @@ func BuildQueryOptions(opts RawQueryOpts, defaultLimit int) (QueryOptions, error
 			return QueryOptions{}, err
 		}
 		out.FromTs = &t
-		out.FromDateKey = opts.From[:10]
+		out.FromDateKey = min(opts.From[:10], t.In(time.Local).Format(time.DateOnly))
 	}
 	if opts.To != "" {
 		t, err := parseIso(opts.To, "--to")
@@ -99,10 +99,10 @@ func BuildQueryOptions(opts RawQueryOpts, defaultLimit int) (QueryOptions, error
 			return QueryOptions{}, err
 		}
 		out.ToTs = &t
-		out.ToDateKey = opts.To[:10]
+		out.ToDateKey = max(opts.To[:10], t.In(time.Local).Format(time.DateOnly))
 	}
 	if out.FromTs != nil && out.ToTs != nil && out.FromTs.After(*out.ToTs) {
-		return QueryOptions{}, errs.New(errs.CodeInvalidArgument, "--from 不能晚于 --to")
+		return QueryOptions{}, errs.New(errs.CodeInvalidArgument, "--from must not be later than --to")
 	}
 	limit, err := parseLimit(opts.Limit, defaultLimit)
 	if err != nil {

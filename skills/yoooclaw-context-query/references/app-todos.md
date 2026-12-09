@@ -29,6 +29,6 @@ yoooclaw todo get '<todoId-from-list>' --format json
 - Use returned todo IDs as strings. Check exit status and JSON `ok`; report errors
   as an unavailable source, not an empty list. Do not change credentials or create
   replacement todos when queries fail.
-- Cite source “YoooClaw App 待办”, ID, title, start/all-day time and actual completion
+- Cite the source in replyLanguage (“YoooClaw App todos” / “YoooClaw App 待办”), ID, title, start/all-day time and actual completion
   state. Querying does not authorize completion or any other mutation; route App
   todo write requests to `yoooclaw-todo`.

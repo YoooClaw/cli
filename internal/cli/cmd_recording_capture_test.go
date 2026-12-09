@@ -108,7 +108,7 @@ func TestRecordingMergesCaptureAndSmartHardwareSources(t *testing.T) {
 	if items[0].(map[string]any)["source_type"] != "capture_app" || items[0].(map[string]any)["source_name"] != "YoooClaw Capture" {
 		t.Fatalf("capture source identity missing: %s", out)
 	}
-	if items[1].(map[string]any)["source_type"] != "mobile_app" || items[1].(map[string]any)["source_name"] != "YoooClaw 智能硬件" {
+	if items[1].(map[string]any)["source_type"] != "mobile_app" || items[1].(map[string]any)["source_name"] != "YoooClaw smart hardware" {
 		t.Fatalf("hardware source identity missing: %s", out)
 	}
 

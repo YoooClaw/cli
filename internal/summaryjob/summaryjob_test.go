@@ -119,7 +119,7 @@ func TestLifecycleNextCommitResult(t *testing.T) {
 		t.Errorf("result should be complete: %+v", res)
 	}
 	md := res["markdown"].(string)
-	if !strings.Contains(md, "摘要 0001") || !strings.Contains(md, "通知数: 5") {
+	if !strings.Contains(md, "摘要 0001") || !strings.Contains(md, "Notifications: 5") {
 		t.Errorf("markdown missing content: %s", md)
 	}
 	// result.md 已落盘
@@ -145,7 +145,7 @@ func TestRunAutoExtractive(t *testing.T) {
 		t.Errorf("should process 3 chunks: %+v", res["processed"])
 	}
 	md := res["markdown"].(string)
-	if !strings.Contains(md, "可能需要关注") {
+	if !strings.Contains(md, "Items needing attention") {
 		t.Errorf("extractive summary missing attention section: %s", md)
 	}
 }

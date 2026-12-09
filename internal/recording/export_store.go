@@ -177,7 +177,7 @@ func (s *Storage) RecoverInterruptedExports(now string) (int, error) {
 			}
 			record.State = ExportStateFailed
 			record.ErrorCode = "EXPORT_INTERRUPTED"
-			record.ErrorMessage = "导出任务在进程退出时中断"
+			record.ErrorMessage = "Export interrupted by process exit"
 			record.ErrorScope = "item"
 			record.Retryable = true
 			record.UpdatedAt = now

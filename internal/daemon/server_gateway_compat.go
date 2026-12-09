@@ -43,7 +43,7 @@ func (s *server) handleGatewayCompat(w http.ResponseWriter, r *http.Request, pat
 	case "wake":
 		gatewayOK(w, map[string]any{"ok": true, "woken": true})
 	default:
-		gatewayErr(w, "METHOD_NOT_FOUND", "未注册的 gateway 方法："+method)
+		gatewayErr(w, "METHOD_NOT_FOUND", "Unregistered gateway method: "+method)
 	}
 }
 

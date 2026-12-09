@@ -37,18 +37,18 @@ func Validate(raw, sid, profile string, resolve func(string) (string, error)) er
 		return err
 	}
 	if len(task.Principals) != 1 {
-		return fmt.Errorf("任务运行身份数量异常")
+		return fmt.Errorf("Unexpected number of task principals")
 	}
 	p := task.Principals[0]
 	actual, err := resolve(p.UserID)
 	if err != nil || actual != sid {
-		return fmt.Errorf("任务不属于当前用户，停止修复")
+		return fmt.Errorf("Task belongs to another user. Repair stopped")
 	}
 	if p.LogonType != "InteractiveToken" || (p.RunLevel != "" && p.RunLevel != "LeastPrivilege") {
-		return fmt.Errorf("任务不是当前用户普通权限登录任务，停止修复")
+		return fmt.Errorf("Expected a standard-privilege logon task for the current user. Repair stopped")
 	}
 	if len(task.Actions.Exec) != 1 || len(task.Actions.Other) != 0 {
-		return fmt.Errorf("任务动作异常，停止修复")
+		return fmt.Errorf("Unexpected task action. Repair stopped")
 	}
 	a := task.Actions.Exec[0]
 	root := profile + `\.yoooclaw`
@@ -56,12 +56,12 @@ func Validate(raw, sid, profile string, resolve func(string) (string, error)) er
 	legacy := strings.HasPrefix(strings.ToLower(a.Command), strings.ToLower(profile+`\.workbuddy\binaries\node\versions\`)) && strings.HasSuffix(strings.ToLower(a.Command), `\node_modules\@yoooclaw\cli-win32-x64\bin\yc.exe`)
 	// Reject traversal even when it superficially matches a legacy prefix.
 	if strings.Contains(a.Command, `\..\`) || strings.Contains(a.Command, `/`) {
-		return fmt.Errorf("任务路径异常")
+		return fmt.Errorf("Unexpected task path")
 	}
 	native := same(a.Command, bin+`\yoooclaw.exe`)
 	host := same(a.Command, bin+`\yoooclaw-repair-host.exe`)
 	if !legacy && !native && !host {
-		return fmt.Errorf("不是支持的旧 npm / 原生 CLI 任务，不修改未知任务")
+		return fmt.Errorf("Unrecognized legacy npm or native CLI task. Skipping changes")
 	}
 	args := `daemon run-service --root ` + root + ` --format json`
 	quoted := `daemon run-service --root "` + root + `" --format json`
@@ -69,7 +69,7 @@ func Validate(raw, sid, profile string, resolve func(string) (string, error)) er
 		args, quoted = "--host", "--host"
 	}
 	if !same(a.WorkingDirectory, root) || (a.Arguments != args && a.Arguments != quoted) {
-		return fmt.Errorf("任务参数或数据目录不符合预期，停止修复")
+		return fmt.Errorf("Unexpected task arguments or data directory. Repair stopped")
 	}
 	return nil
 }

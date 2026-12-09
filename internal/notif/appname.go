@@ -86,7 +86,7 @@ func normalizeAppNames(in map[string]localizedAppNames) map[string]localizedAppN
 	return out
 }
 
-// LookupAppDisplayName 返回中文优先的显示名（zh → en）。
+// LookupAppDisplayName 返回英文优先的显示名（en → zh）。
 // 命中返回 true；未收录、名字为空或包名为空返回 false。
 func LookupAppDisplayName(packageName string) (string, bool) {
 	key := strings.TrimSpace(packageName)
@@ -98,11 +98,11 @@ func LookupAppDisplayName(packageName string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if names.Zh != "" {
-		return names.Zh, true
-	}
 	if names.En != "" {
 		return names.En, true
+	}
+	if names.Zh != "" {
+		return names.Zh, true
 	}
 	return "", false
 }

@@ -25,12 +25,12 @@ func dispatch(v *ole.VARIANT, err error) (*ole.IDispatch, error) {
 		return nil, err
 	}
 	if v == nil {
-		return nil, fmt.Errorf("Task Scheduler 返回空 VARIANT")
+		return nil, fmt.Errorf("Task Scheduler returned an empty VARIANT")
 	}
 	d := v.ToIDispatch()
 	if d == nil {
 		v.Clear()
-		return nil, fmt.Errorf("Task Scheduler 返回无效对象")
+		return nil, fmt.Errorf("Task Scheduler returned an invalid object")
 	}
 	d.AddRef()
 	v.Clear()
@@ -44,7 +44,7 @@ func text(v *ole.VARIANT, err error) (string, error) {
 		return "", err
 	}
 	if v == nil {
-		return "", fmt.Errorf("Task Scheduler 返回空 VARIANT")
+		return "", fmt.Errorf("Task Scheduler returned an empty VARIANT")
 	}
 	defer v.Clear()
 	return v.ToString(), nil
@@ -112,7 +112,7 @@ func Open(traces ...func(string, ...any)) (*Scheduler, error) {
 	}
 	if err != nil {
 		s.Close()
-		return nil, fmt.Errorf("读取现有 YoooClaw 任务失败（不会当作任务不存在）：%w", err)
+		return nil, fmt.Errorf("Cannot read existing YoooClaw task; its existence is unknown: %w", err)
 	}
 	return s, nil
 }
@@ -198,7 +198,7 @@ func CurrentSID() (string, error) {
 }
 func ProfileFor(sid string) (string, error) {
 	if !strings.HasPrefix(sid, "S-1-5-21-") {
-		return "", fmt.Errorf("不支持的用户 SID")
+		return "", fmt.Errorf("Unsupported user SID")
 	}
 	if _, err := windows.StringToSid(sid); err != nil {
 		return "", err
@@ -211,7 +211,7 @@ func ProfileFor(sid string) (string, error) {
 	p, _, err := k.GetStringValue("ProfileImagePath")
 	// No expansion in another administrator's context.
 	if strings.Contains(p, "%") || len(p) < 4 || p[1] != ':' {
-		return "", fmt.Errorf("用户 profile 路径需要人工核实")
+		return "", fmt.Errorf("User profile path requires manual verification")
 	}
 	return strings.TrimRight(p, `\`), err
 }
@@ -220,7 +220,7 @@ func ProfileFor(sid string) (string, error) {
 // files under System32/Tasks, owner fields, or the task's running identity.
 func GrantTask(sid string) error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		return fmt.Errorf("未获得管理员授权")
+		return fmt.Errorf("Administrator authorization missing")
 	}
 	p, err := ProfileFor(sid)
 	if err != nil {
@@ -251,7 +251,7 @@ func GrantTask(sid string) error {
 		return err
 	}
 	if old == nil {
-		return fmt.Errorf("任务 DACL 异常，停止修改")
+		return fmt.Errorf("Unexpected task DACL. Modification stopped")
 	}
 	user, err := windows.StringToSid(sid)
 	if err != nil {
@@ -279,7 +279,7 @@ func GrantTask(sid string) error {
 	}
 	// TASK_DONT_ADD_PRINCIPAL_ACE: do not silently add the elevated account.
 	if err = call(s.task, "SetSecurityDescriptor", daclOnly.String(), 16); err != nil {
-		return fmt.Errorf("任务权限修复失败：%w", err)
+		return fmt.Errorf("Task permission repair failed: %w", err)
 	}
 	return nil
 }

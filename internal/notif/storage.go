@@ -98,12 +98,12 @@ func (s *Storage) loadDayFromDisk(dateKey string) []StoredNotification {
 	if err == nil {
 		entries, skipped := decodeJSONLines(raw)
 		if skipped > 0 {
-			s.logger.Warn("当天通知文件有 " + strconv.Itoa(skipped) + " 个坏行已跳过: " + dateKey)
+			s.logger.Warn("Daily notification file contains " + strconv.Itoa(skipped) + " invalid lines that were skipped: " + dateKey)
 		}
 		return entries
 	}
 	if !os.IsNotExist(err) {
-		s.logger.Warn("读取当天通知文件失败，按空处理: " + dateKey + ", " + err.Error())
+		s.logger.Warn("Cannot read daily notification file; treating as empty: " + dateKey + ", " + err.Error())
 		return nil
 	}
 	legacyPath := legacyDayFilePath(s.dir, dateKey)
@@ -118,9 +118,9 @@ func (s *Storage) loadDayFromDisk(dateKey string) []StoredNotification {
 func (s *Storage) quarantineDay(dateKey, filePath string, cause error) {
 	backup := filePath + ".corrupt-" + time.Now().Format("20060102T150405")
 	if err := os.Rename(filePath, backup); err != nil {
-		s.logger.Warn("当天通知文件损坏且隔离失败: " + dateKey + ", " + err.Error())
+		s.logger.Warn("Cannot quarantine corrupt daily notification file: " + dateKey + ", " + err.Error())
 	} else {
-		s.logger.Warn("当天通知文件损坏，已隔离为 " + filepath.Base(backup) + "（" + cause.Error() + "）")
+		s.logger.Warn("Quarantined corrupt daily notification file as " + filepath.Base(backup) + " (" + cause.Error() + ")")
 	}
 	_ = os.Remove(filepath.Join(s.idIndexDir, dateKey+".ids"))
 	_ = os.Remove(filepath.Join(s.contentKeyDir, dateKey+".keys"))
@@ -176,7 +176,7 @@ func (s *Storage) Ingest(items []RawNotification, clientLabel string) IngestResu
 	for _, n := range items {
 		ts, ok := ParseTime(n.Timestamp)
 		if !ok {
-			s.logger.Warn("忽略非法 timestamp 的通知: " + n.ID)
+			s.logger.Warn("Ignoring notification with invalid timestamp: " + n.ID)
 			result.Invalid++
 			continue
 		}
@@ -186,7 +186,8 @@ func (s *Storage) Ingest(items []RawNotification, clientLabel string) IngestResu
 		existing := s.loadDay(dateKey)
 
 		entry := s.buildStored(n, clientLabel)
-		if entry.AppDisplayName == "" {
+		entry.AppDisplayName = n.AppDisplayName
+			if strings.TrimSpace(entry.AppDisplayName) == "" {
 			entry.AppDisplayName = ResolveAppDisplayName(entry.AppName)
 		}
 		label := labelOrLegacy(entry.ClientLabel)
@@ -225,7 +226,7 @@ func (s *Storage) Ingest(items []RawNotification, clientLabel string) IngestResu
 	for _, dateKey := range dayOrder {
 		if err := s.flushDay(dateKey, days[dateKey]); err != nil {
 			failedDays[dateKey] = true
-			s.logger.Warn("当天通知落盘失败，本批不计入库存: " + dateKey + ", " + err.Error())
+			s.logger.Warn("Cannot persist daily notifications; batch excluded from storage: " + dateKey + ", " + err.Error())
 		}
 	}
 

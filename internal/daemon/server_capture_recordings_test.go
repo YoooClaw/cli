@@ -157,7 +157,7 @@ func TestCaptureRecordingGatewayPersistsBeforeNotifying(t *testing.T) {
 		t.Fatalf("Capture write leaked to mobile index: %+v", legacy)
 	}
 	logs, err := os.ReadFile(srv.logger.logFile)
-	if err != nil || !strings.Contains(string(logs), "写入受理: recordingId=meeting, sourceType=capture_app, audio_status=pending") ||
+	if err != nil || !strings.Contains(string(logs), "write accepted: recordingId=meeting, sourceType=capture_app, audio_status=pending") ||
 		!strings.Contains(string(logs), "[recording-status] meeting -> synced, sourceType=capture_app, audio_status=downloaded") {
 		t.Fatalf("missing Capture acceptance or download log: %s %v", logs, err)
 	}

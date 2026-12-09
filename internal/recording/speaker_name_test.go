@@ -80,7 +80,7 @@ func TestSpeakerNameWriteExportRoundTrip(t *testing.T) {
 
 func TestSpeakerNameMarkdownCompatibility(t *testing.T) {
 	id := 1
-	for _, tc := range []struct{ name, want string }{{" 张三 ", "张三：正文"}, {"", "说话人1：正文"}, {"  ", "说话人1：正文"}} {
+	for _, tc := range []struct{ name, want string }{{" 张三 ", "张三：正文"}, {"", "Speaker 1: 正文"}, {"  ", "Speaker 1: 正文"}} {
 		got := formatTranscriptSegmentText(TranscriptSegment{Text: "正文", SpeakerID: &id, SpeakerName: tc.name})
 		if got != tc.want {
 			t.Fatalf("name=%q got=%q want=%q", tc.name, got, tc.want)

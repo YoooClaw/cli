@@ -42,7 +42,7 @@ type TransitionError struct {
 }
 
 func (e *TransitionError) Error() string {
-	return fmt.Sprintf("非法状态转换: %s -> %s", e.From, e.To)
+	return fmt.Sprintf("Invalid state transition: %s -> %s", e.From, e.To)
 }
 
 // ValidateTransition 校验状态转换是否合法。

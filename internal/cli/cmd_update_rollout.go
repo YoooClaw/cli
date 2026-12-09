@@ -19,11 +19,11 @@ import (
 )
 
 func addRolloutCommands(c *cobra.Command) {
-	check := &cobra.Command{Use: "check", Short: "检查更新并安排至少 10 分钟后空闲安装", Args: cobra.NoArgs, RunE: run(updateCheck)}
-	check.Flags().Bool("check-only", false, "只查询，不安排后台安装")
-	check.Flags().String("version", "", "复查指定版本（不绕过灰度）")
-	install := &cobra.Command{Use: "install", Short: "后台安装灰度平台允许的版本", Args: cobra.NoArgs, RunE: run(updateInstall)}
-	install.Flags().String("version", "", "安装指定的有资格版本")
+	check := &cobra.Command{Use: "check", Short: "Check for updates and schedule idle installation after at least 10 minutes", Args: cobra.NoArgs, RunE: run(updateCheck)}
+	check.Flags().Bool("check-only", false, "Check only, without scheduling a background install")
+	check.Flags().String("version", "", "Recheck a specific version under normal rollout rules")
+	install := &cobra.Command{Use: "install", Short: "Install a rollout-eligible version in the background", Args: cobra.NoArgs, RunE: run(updateInstall)}
+	install.Flags().String("version", "", "Install this eligible version")
 	register := &cobra.Command{Use: "_register", Hidden: true, Args: cobra.NoArgs, RunE: run(func(ctx *clictx.Context, _ *cobra.Command, _ []string) (any, error) {
 		exe, err := os.Executable()
 		if err == nil {
@@ -78,7 +78,7 @@ func updateCheck(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, erro
 		return nil, err
 	}
 	if !runtime.Running {
-		result["message"] = "发现新版，但 daemon 未运行，未安排自动更新"
+		result["message"] = "Update available. Start the daemon to schedule installation"
 		return result, nil
 	}
 	cfg, err := config.Load(ctx.Paths)
@@ -86,7 +86,7 @@ func updateCheck(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, erro
 		return nil, err
 	}
 	if !cfg.AutoUpdate.Enabled {
-		result["message"] = "发现新版，但自动更新已关闭，未安排自动更新"
+		result["message"] = "Update available. Automatic updates are disabled"
 		return result, nil
 	}
 	exe, err := os.Executable()
@@ -98,14 +98,14 @@ func updateCheck(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, erro
 		return nil, err
 	}
 	if runtime.Version != id.CurrentVersion || runtime.Executable != target || runtime.Profile != id.Profile || "https://"+runtime.Host != id.BaseURL {
-		return nil, fmt.Errorf("运行中的 daemon 与当前 CLI 版本、路径或环境不一致，请先重启 daemon")
+		return nil, fmt.Errorf("Running daemon version, path, or environment differs from the CLI. Restart the daemon first")
 	}
 	due, err := updater.ScheduleCheck(id, *offer, time.Now())
 	if err != nil {
 		return nil, err
 	}
 	result["scheduled"], result["notBefore"] = true, due
-	result["message"] = "已安排至少 10 分钟后空闲安装；已清除失败冷却，重复检查不延长倒计时，录音业务繁忙时将延后"
+	result["message"] = "Idle installation scheduled after at least 10 minutes. Failure cooldown cleared. Rechecking preserves the timer; active recordings defer installation"
 	return result, nil
 }
 func updateInstall(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
@@ -135,7 +135,7 @@ func updateInstall(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, er
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "updateId": updateID, "targetVersion": offer.TargetVersion, "status": "started", "message": "更新已交给独立进程，started 不代表安装成功"}, nil
+	return map[string]any{"ok": true, "updateId": updateID, "targetVersion": offer.TargetVersion, "status": "started", "message": "Update dispatched to a separate process. Check installation status for the outcome"}, nil
 }
 func inspectUpdateRuntime(ctx *clictx.Context) (updater.Runtime, error) {
 	owner, err := environmentOwner(ctx)
@@ -143,11 +143,11 @@ func inspectUpdateRuntime(ctx *clictx.Context) (updater.Runtime, error) {
 		return updater.Runtime{}, err
 	}
 	if owner != "none" && owner != "standalone-daemon" {
-		return updater.Runtime{}, errs.New(errs.CodeDaemonDisabledByPlugin, "当前由 Hermes 或其他宿主持有运行权，更新不会接管")
+		return updater.Runtime{}, errs.New(errs.CodeDaemonDisabledByPlugin, "Hermes or another host currently owns the runtime")
 	}
 	for _, name := range paths.ListProfileNames() {
 		if name != ctx.Profile && daemon.State(paths.For(name)).Running {
-			return updater.Runtime{}, fmt.Errorf("另一个 profile %s 正在运行，暂不替换共享二进制", name)
+			return updater.Runtime{}, fmt.Errorf("Profile %s is running. Shared binary replacement deferred", name)
 		}
 	}
 	state := daemon.State(ctx.Paths)
@@ -160,12 +160,12 @@ func inspectUpdateRuntime(ctx *clictx.Context) (updater.Runtime, error) {
 	}
 	body, ok := raw.(map[string]any)
 	if !ok || code != 200 {
-		return updater.Runtime{}, fmt.Errorf("无法确认 daemon 状态")
+		return updater.Runtime{}, fmt.Errorf("Cannot verify daemon status")
 	}
 	activity, _ := body["activity"].(map[string]any)
 	busy, known := activity["busy"].(bool)
 	if !known {
-		return updater.Runtime{}, fmt.Errorf("旧 daemon 不支持忙碌检查，请先停止 daemon 再更新")
+		return updater.Runtime{}, fmt.Errorf("Daemon does not support busy checks. Stop it before updating")
 	}
 	relay, _ := body["relay"].(map[string]any)
 	cloud, _ := body["cloud"].(map[string]any)
@@ -188,7 +188,7 @@ func updateApply(ctx *clictx.Context, _ *cobra.Command, args []string) (any, err
 		return nil, err
 	}
 	if a.Identity.Root != paths.RootDir() || a.Identity.Profile != ctx.Profile {
-		return nil, fmt.Errorf("更新上下文与当前数据目录不一致")
+		return nil, fmt.Errorf("Update context does not match the current data directory")
 	}
 	release, err := daemon.AcquireControlLock()
 	if err != nil {
@@ -201,9 +201,9 @@ func updateApply(ctx *clictx.Context, _ *cobra.Command, args []string) (any, err
 		command := exec.CommandContext(callCtx, a.Target, append([]string{"--profile", ctx.Profile}, args...)...)
 		if output, err := command.CombinedOutput(); err != nil {
 			if callCtx.Err() != nil {
-				return &updater.Error{Code: "CLI_COMMAND_TIMEOUT", Message: "CLI 命令执行超时"}
+				return &updater.Error{Code: "CLI_COMMAND_TIMEOUT", Message: "CLI command timed out"}
 			}
-			return updater.CommandFailure("CLI "+args[0]+" 执行失败", output)
+			return updater.CommandFailure("CLI "+args[0]+" failed", output)
 		}
 		return nil
 	}

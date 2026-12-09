@@ -27,8 +27,8 @@ func isTTY(f *os.File) bool {
 
 func ensureInteractive() error {
 	if !IsInteractive() {
-		return errs.New(errs.CodeNotInteractive, "当前为非交互环境，无法进行交互式输入").
-			WithHint("改用 --non-interactive --from-file，或在 TTY 中运行")
+		return errs.New(errs.CodeNotInteractive, "Interactive input requires a terminal").
+			WithHint("Use --non-interactive --from-file or run in a TTY")
 	}
 	return nil
 }

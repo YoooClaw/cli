@@ -361,7 +361,7 @@ func TestResultWriteStructuredSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	md := string(data)
-	if !strings.Contains(md, "## 结论") || !strings.Contains(md, "- 保持 sync 不变") || !strings.Contains(md, "## 待办") {
+	if !strings.Contains(md, "## Conclusions") || !strings.Contains(md, "- 保持 sync 不变") || !strings.Contains(md, "## Todos") {
 		t.Fatalf("unexpected structured summary markdown: %s", md)
 	}
 }

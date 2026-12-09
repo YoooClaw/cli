@@ -83,7 +83,7 @@ func (c *Client) request(ctx context.Context, path string, body Fields) (Fields,
 	req.Header.Set("X-Api-Key-Id", key)
 	lang := c.Language
 	if lang == "" {
-		lang = "zh-CN"
+		lang = "en"
 	}
 	req.Header.Set("Accept-Language", lang)
 	client := http.Client{}

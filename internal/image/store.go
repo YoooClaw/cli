@@ -161,11 +161,11 @@ type IngestResult struct {
 func Ingest(imagesDir string, payload SyncPayload, clientLabel string, maxBytes int64, logger Logger, onCommit ...func(Entry)) (IngestResult, error) {
 	imageID := strings.TrimSpace(payload.ImageID)
 	if imageID == "" || strings.TrimSpace(payload.Image.OssImageURL) == "" || strings.TrimSpace(payload.Image.CreatedAt) == "" {
-		return IngestResult{}, fmt.Errorf("imageId / image.oss_image_url / image.created_at 必填")
+		return IngestResult{}, fmt.Errorf("imageId, image.oss_image_url, and image.created_at are required")
 	}
 	// imageID 会拼进 files/<id>.<ext> 落盘路径，必须挡掉 ../ 之类的穿越。
 	if !fsutil.IsSafeName(imageID) {
-		return IngestResult{}, fmt.Errorf("imageId 含非法字符（不允许路径分隔符等）")
+		return IngestResult{}, fmt.Errorf("imageId contains invalid characters such as path separators")
 	}
 	if clientLabel == "" {
 		clientLabel = "default"
@@ -187,7 +187,7 @@ func Ingest(imagesDir string, payload SyncPayload, clientLabel string, maxBytes 
 	}
 	go func() {
 		if err := downloadInBackground(imagesDir, entry, maxBytes, logger, onCommit...); err != nil {
-			logger.Warn("image[" + imageID + "] 后台下载异常：" + err.Error())
+			logger.Warn("image[" + imageID + "] background download error: " + err.Error())
 		}
 	}()
 	return IngestResult{OK: true, ImageID: imageID, Status: "syncing"}, nil
@@ -210,7 +210,7 @@ func downloadInBackground(imagesDir string, entry Entry, maxBytes int64, logger 
 		entry.LastError = &msg
 		entry.LocalFile = nil
 		_ = upsert(imagesDir, entry)
-		logger.Warn("image[" + entry.ImageID + "] 下载失败：" + msg)
+		logger.Warn("image[" + entry.ImageID + "] download failed: " + msg)
 		return nil
 	}
 	entry.LocalFile = &relative
@@ -224,7 +224,7 @@ func downloadInBackground(imagesDir string, entry Entry, maxBytes int64, logger 
 	for _, notify := range onCommit {
 		notify(entry)
 	}
-	logger.Info("image[" + entry.ImageID + "] 下载完成")
+	logger.Info("image[" + entry.ImageID + "] download complete")
 	return nil
 }
 
@@ -241,10 +241,10 @@ func downloadImage(rawURL, dest string, maxBytes int64) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("OSS 返回 %d", resp.StatusCode)
+		return fmt.Errorf("OSS returned %d", resp.StatusCode)
 	}
 	if resp.ContentLength > 0 && resp.ContentLength > maxBytes {
-		return fmt.Errorf("图片超过上限 %d 字节", maxBytes)
+		return fmt.Errorf("Image exceeds limit of %d bytes", maxBytes)
 	}
 	f, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -258,7 +258,7 @@ func downloadImage(rawURL, dest string, maxBytes int64) error {
 	}
 	if written > maxBytes {
 		_ = os.Remove(dest)
-		return fmt.Errorf("图片超过上限 %d 字节", maxBytes)
+		return fmt.Errorf("Image exceeds limit of %d bytes", maxBytes)
 	}
 	return nil
 }

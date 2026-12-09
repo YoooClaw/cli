@@ -16,7 +16,7 @@ yoooclaw recording +latest [--source all|mobile_app|capture_app] --format json
 The default source is `all`. Every item identifies its origin:
 
 - `capture_app` / `YoooClaw Capture`: meetings recorded by the desktop voice-input App.
-- `mobile_app` / `YoooClaw 智能硬件`: recordings synchronized from the YoooClaw hardware that
+- `mobile_app` / `YoooClaw smart hardware` (previous label: `YoooClaw 智能硬件`): recordings synchronized from the YoooClaw hardware that
   the App connects to. When the user says "YoooClaw 硬件", "智能硬件", "硬件录音", or names a
   hardware device, still use `mobile_app`. `smart_hardware` is only accepted as a legacy
   `--source` input alias; `source_type` in output is always `mobile_app`.
@@ -28,8 +28,8 @@ set to a specific value. Include `source_name` whenever presenting a recording t
 ## 2. Resolve scope
 
 - Explicit ID, name, time, or filename fragment: require a unique match.
-- Today/今天: use `yoooclaw recording +today --format json`.
-- Yesterday/昨天 or an explicit day: resolve `[local midnight, next local midnight)` and run
+- Today/今天 in the host timezone: use `yoooclaw recording +today --format json`.
+- Yesterday/昨天, an explicit day, or today in a different timezone: resolve `[midnight, next midnight)` in the user’s timezone and run
   `recording list --from <ISO_FROM> --to <ISO_TO>`.
 - Last N days: use `recording list --last-days N`. For other rolling periods, pass exact ISO boundaries.
 - Latest/most recent: use `yoooclaw recording +latest --format json`.

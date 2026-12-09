@@ -67,7 +67,7 @@ func decodeRecordingWrite(w http.ResponseWriter, r *http.Request, out any, reaso
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
 		*reason = fmt.Sprintf("request_body_read_failed error_type=%T", err)
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "读取请求体失败"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Cannot read request body"))
 		return false
 	}
 	if len(data) == 0 {
@@ -75,7 +75,7 @@ func decodeRecordingWrite(w http.ResponseWriter, r *http.Request, out any, reaso
 	}
 	if err = json.Unmarshal(data, out); err != nil {
 		*reason = recordingDecodeReason(err)
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "请求体不是合法 JSON"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Request body must be valid JSON"))
 		return false
 	}
 	return true
@@ -85,7 +85,7 @@ func (s *server) logRecordingWriteRejection(r *http.Request, code, stage, reason
 	if source != "" && source != "mobile_app" && source != "capture_app" {
 		source = "[redacted]"
 	}
-	s.logger.Warn("[recording-result] 写入拒绝: " + diagnostics.Message("recording.write.rejected", map[string]any{
+	s.logger.Warn("[recording-result] write rejected: " + diagnostics.Message("recording.write.rejected", map[string]any{
 		"relay":       safeRecordingLogID(r.Header.Get(relay.InternalRequestIDHeader)),
 		"recordingId": safeRecordingLogID(id), "sourceType": safeRecordingLogID(source),
 		"code": code, "stage": stage, "reason": reason,

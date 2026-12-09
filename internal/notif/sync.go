@@ -54,7 +54,7 @@ func lastIndexFor(checkpoint map[string]checkpointEntry, dateKey string) int {
 func parseIndexOption(raw, label string) (int, error) {
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 || strconv.Itoa(n) != raw {
-		return 0, errs.Newf(errs.CodeInvalidArgument, "%s 必须是非负整数", label)
+		return 0, errs.Newf(errs.CodeInvalidArgument, "%s must be a nonnegative integer", label)
 	}
 	return n, nil
 }
@@ -84,10 +84,10 @@ func localToday() string {
 func validateDateKey(value, optionName string) error {
 	m := dateKeyRE.FindStringSubmatch(value)
 	if m == nil {
-		return errs.Newf(errs.CodeInvalidArgument, "%s 必须是 YYYY-MM-DD 格式", optionName)
+		return errs.Newf(errs.CodeInvalidArgument, "%s must use YYYY-MM-DD", optionName)
 	}
 	if _, err := time.Parse("2006-01-02", value); err != nil {
-		return errs.Newf(errs.CodeInvalidArgument, "%s 不是合法日期", optionName)
+		return errs.Newf(errs.CodeInvalidArgument, "%s is not a valid date", optionName)
 	}
 	return nil
 }
@@ -96,10 +96,10 @@ func validateDateKey(value, optionName string) error {
 func ResolveScanScope(opts SyncScopeOptions) (SyncScope, error) {
 	hasRange := opts.FromDate != "" || opts.ToDate != ""
 	if opts.All && (opts.Date != "" || hasRange) {
-		return SyncScope{}, errs.New(errs.CodeInvalidArgument, "--all 不能与日期范围参数同时使用")
+		return SyncScope{}, errs.New(errs.CodeInvalidArgument, "--all conflicts with date filters")
 	}
 	if opts.Date != "" && hasRange {
-		return SyncScope{}, errs.New(errs.CodeInvalidArgument, "--date 不能与日期范围参数同时使用")
+		return SyncScope{}, errs.New(errs.CodeInvalidArgument, "--date conflicts with date range filters")
 	}
 
 	if opts.All {
@@ -125,7 +125,7 @@ func ResolveScanScope(opts SyncScopeOptions) (SyncScope, error) {
 			}
 		}
 		if opts.FromDate != "" && opts.ToDate != "" && opts.FromDate > opts.ToDate {
-			return SyncScope{}, errs.New(errs.CodeInvalidArgument, "--from-date 不能晚于 --to-date")
+			return SyncScope{}, errs.New(errs.CodeInvalidArgument, "--from-date must not be later than --to-date")
 		}
 		return SyncScope{Mode: "range", FromDate: opts.FromDate, ToDate: opts.ToDate}, nil
 	}
@@ -254,7 +254,7 @@ func NextSync(dir string, scope SyncScope) map[string]any {
 func FetchSync(dir, date, maxEndIndexRaw string) (map[string]any, error) {
 	items := readDateFile(dir, date)
 	if len(items) == 0 {
-		return nil, errs.Newf(errs.CodeNotFound, "日期 %s 无通知数据", date)
+		return nil, errs.Newf(errs.CodeNotFound, "No notifications for %s", date)
 	}
 	checkpoint := readCheckpoint(dir)
 	lastIndex := lastIndexFor(checkpoint, date)
@@ -311,7 +311,7 @@ func FetchSync(dir, date, maxEndIndexRaw string) (map[string]any, error) {
 func CommitSync(dir, date, endIndexRaw string) (map[string]any, error) {
 	items := readDateFile(dir, date)
 	if len(items) == 0 {
-		return nil, errs.Newf(errs.CodeNotFound, "日期 %s 无通知数据", date)
+		return nil, errs.Newf(errs.CodeNotFound, "No notifications for %s", date)
 	}
 	checkpoint := readCheckpoint(dir)
 	lastIndex := lastIndexFor(checkpoint, date)
@@ -325,13 +325,13 @@ func CommitSync(dir, date, endIndexRaw string) (map[string]any, error) {
 		}
 		committedIndex = n
 		if committedIndex >= len(items) {
-			return nil, errs.New(errs.CodeInvalidArgument, "--end-index 超出当前日期通知文件范围")
+			return nil, errs.New(errs.CodeInvalidArgument, "--end-index exceeds the notification file range for this date")
 		}
 		if committedIndex < lastIndex {
-			return nil, errs.New(errs.CodeInvalidArgument, "--end-index 早于当前 checkpoint，不能回退消费进度")
+			return nil, errs.New(errs.CodeInvalidArgument, "--end-index precedes the current checkpoint")
 		}
 		if committedIndex > lastIndex+SyncFetchLimit {
-			return nil, errs.New(errs.CodeInvalidArgument, "--end-index 超出单批 fetch 上限，不能跳过未处理通知")
+			return nil, errs.New(errs.CodeInvalidArgument, "--end-index exceeds the fetch batch limit; unprocessed notifications cannot be skipped")
 		}
 		commitMode = "exact-end-index"
 	} else {

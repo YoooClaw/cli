@@ -81,11 +81,11 @@ func ReadJSON(path string, out any) (exists bool, err error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, errs.New(errs.CodeConfigInvalid, "读取文件失败："+path)
+		return false, errs.New(errs.CodeConfigInvalid, "Cannot read file: "+path)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return true, errs.New(errs.CodeConfigInvalid, "文件不是合法 JSON："+path).
-			WithHint("可手动修复或删除后重新生成")
+		return true, errs.New(errs.CodeConfigInvalid, "Invalid JSON file: "+path).
+			WithHint("Repair the file manually or delete it to regenerate")
 	}
 	return true, nil
 }

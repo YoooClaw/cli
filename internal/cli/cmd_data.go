@@ -21,17 +21,17 @@ import (
 )
 
 func newDataCmd() *cobra.Command {
-	root := &cobra.Command{Use: "data", Short: "保存和检索任意文件（原始字节，不解析）", Long: "保存和检索任意文件。写入、删除和 GC 需要 daemon；读取可离线。文件未静态加密，请勿写入高敏感密钥。"}
-	put := &cobra.Command{Use: "put [file|-]", Args: cobra.MaximumNArgs(1), Short: "保存文件、stdin 或 --text 文本；未加密，请勿保存高敏感密钥", RunE: run(dataPut)}
-	for _, v := range []struct{ k, d string }{{"name", "展示文件名"}, {"title", "标题"}, {"mime", "声明 MIME"}, {"note", "备注"}, {"meta", "JSON 对象或 @file"}, {"idempotency-key", "重试幂等键"}, {"text", "直接写入文本"}, {"captured-at", "采集时间 RFC3339"}} {
+	root := &cobra.Command{Use: "data", Short: "Save and retrieve files as raw bytes", Long: "Save and retrieve files. Writes, deletion, and GC require the daemon. Reads work offline. Files are unencrypted at rest; avoid storing sensitive keys"}
+	put := &cobra.Command{Use: "put [file|-]", Args: cobra.MaximumNArgs(1), Short: "Save a file, stdin, or --text. Storage is unencrypted; avoid storing sensitive keys", RunE: run(dataPut)}
+	for _, v := range []struct{ k, d string }{{"name", "Display filename"}, {"title", "Title"}, {"mime", "Declared MIME type"}, {"note", "Notes"}, {"meta", "JSON object or @file"}, {"idempotency-key", "Idempotency key for retries"}, {"text", "Text to save"}, {"captured-at", "Capture timestamp in RFC3339"}} {
 		put.Flags().String(v.k, "", v.d)
 	}
-	put.Flags().String("source", "cli", "来源")
-	put.Flags().StringArray("tag", nil, "标签，可重复")
-	put.Flags().Int64("max-bytes", 0, "客户端上限，默认服务端配置")
+	put.Flags().String("source", "cli", "Source")
+	put.Flags().StringArray("tag", nil, "Tag (repeatable)")
+	put.Flags().Int64("max-bytes", 0, "Client size limit (defaults to the server setting)")
 	root.AddCommand(put)
 	addDataImportCommands(root)
-	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "按元数据检索", RunE: run(func(ctx *clictx.Context, c *cobra.Command, _ []string) (any, error) {
+	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "Search by metadata", RunE: run(func(ctx *clictx.Context, c *cobra.Command, _ []string) (any, error) {
 		s, e := localData(ctx)
 		if e != nil {
 			return nil, e
@@ -43,8 +43,8 @@ func newDataCmd() *cobra.Command {
 	for _, k := range []string{"type", "source", "client", "from", "to", "query", "cursor"} {
 		list.Flags().String(k, "", k)
 	}
-	list.Flags().StringArray("tag", nil, "标签 AND")
-	list.Flags().Int("limit", 100, "每页 1..500")
+	list.Flags().StringArray("tag", nil, "Match all tags")
+	list.Flags().Int("limit", 100, "Items per page (1–500)")
 	root.AddCommand(list)
 	for _, mode := range []string{"show", "get", "path", "cat", "rm", "usage", "gc"} {
 		use := mode
@@ -65,7 +65,7 @@ func newDataCmd() *cobra.Command {
 			}
 			if mode == "rm" || mode == "gc" {
 				if mode == "rm" && !flagBool(c, "yes") {
-					return nil, errs.New(errs.CodeConfirmationRequired, "删除需要 --yes")
+					return nil, errs.New(errs.CodeConfirmationRequired, "Deletion requires --yes")
 				}
 				if e = daemon.AssertRunning(ctx.Paths); e != nil {
 					return nil, e
@@ -150,13 +150,13 @@ func newDataCmd() *cobra.Command {
 		}
 		switch mode {
 		case "get":
-			c.Flags().String("out", "", "输出路径（必须不存在）")
+			c.Flags().String("out", "", "Output path (must not exist)")
 		case "cat":
-			c.Flags().Bool("force", false, "允许向终端输出二进制")
+			c.Flags().Bool("force", false, "Allow binary output to the terminal")
 		case "rm":
-			c.Flags().Bool("yes", false, "确认删除对象")
+			c.Flags().Bool("yes", false, "Confirm object deletion")
 		case "gc":
-			c.Flags().Bool("dry-run", false, "只查看待清理文件")
+			c.Flags().Bool("dry-run", false, "Preview files eligible for cleanup")
 		}
 		root.AddCommand(c)
 	}

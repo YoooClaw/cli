@@ -71,7 +71,7 @@ func IsValidAPIKeyLabel(label string) bool {
 func AssertValidAPIKeyLabel(label string) error {
 	if !IsValidAPIKeyLabel(label) {
 		return errs.New(errs.CodeAPIKeyLabelInvalid,
-			"label 不合法：仅允许 [a-z0-9-]{1,32}，且不能使用保留字 all/legacy/env/keychain/local",
+			"Invalid label. Use [a-z0-9-]{1,32} and avoid reserved labels all/legacy/env/keychain/local",
 			map[string]any{"label": label})
 	}
 	return nil
@@ -100,7 +100,7 @@ func normalizeStoredEntries(raw any, warnings *[]string) []storedEntry {
 	for _, item := range arr {
 		obj, ok := item.(map[string]any)
 		if !ok {
-			*warnings = append(*warnings, "apiKeys[] 包含非对象条目，已跳过")
+			*warnings = append(*warnings, "Skipped non-object entry in apiKeys[]")
 			continue
 		}
 		label, _ := obj["label"].(string)
@@ -112,15 +112,15 @@ func normalizeStoredEntries(raw any, warnings *[]string) []storedEntry {
 			if disp == "" {
 				disp = "<empty>"
 			}
-			*warnings = append(*warnings, "apiKeys[] 包含非法 label: "+disp+"，已跳过")
+			*warnings = append(*warnings, "Invalid apiKeys[] label: "+disp+"; skipped")
 			continue
 		}
 		if key == "" {
-			*warnings = append(*warnings, "apiKeys[] label="+label+" 的 key 为空，已跳过")
+			*warnings = append(*warnings, "apiKeys[] label="+label+" has an empty key; skipped")
 			continue
 		}
 		if seen[label] {
-			*warnings = append(*warnings, "apiKeys[] label="+label+" 重复，已跳过后续条目")
+			*warnings = append(*warnings, "apiKeys[] label="+label+" is duplicated; subsequent entries skipped")
 			continue
 		}
 		seen[label] = true
@@ -230,7 +230,7 @@ func ResolveAPIKeyEntries() CredentialSet {
 			}
 		}
 		if len(stored) > 0 && !hasDefault {
-			warnings = append(warnings, "apiKeys[] 未标记 default，运行时使用第一条 label="+stored[0].Label)
+			warnings = append(warnings, "No default in apiKeys[]; using first label="+stored[0].Label)
 		}
 		entries := toRuntimeEntries(stored)
 		return CredentialSet{
@@ -263,17 +263,17 @@ func ResolveAPIKey() ApiKeyResolution {
 func SetAPIKey(key string, useKeychain bool) (ApiKeyResolution, error) {
 	trimmed := strings.TrimSpace(key)
 	if trimmed == "" {
-		return ApiKeyResolution{}, errs.New(errs.CodeInvalidArgument, "api-key 不能为空")
+		return ApiKeyResolution{}, errs.New(errs.CodeInvalidArgument, "API key cannot be empty")
 	}
 	if useKeychain {
 		data := readSharedCredentials()
 		if _, ok := data[apiKeysField]; ok {
 			return ApiKeyResolution{}, errs.New(errs.CodeKeychainMultiUnsupport,
-				"multi-key 模式不支持 --keychain；请使用文件 apiKeys[] 管理多 key")
+				"Multi-key mode requires file-based apiKeys[] and does not support --keychain")
 		}
 		if !keychainSetFn(KeychainService, KeychainAPIKeyAccount, trimmed) {
 			return ApiKeyResolution{}, errs.New(errs.CodeKeychainUnavailable,
-				"当前平台无法写入 keychain，请去掉 --keychain 改写共享文件")
+				"Keychain unavailable. Omit --keychain to use the shared file")
 		}
 		return ApiKeyResolution{Value: trimmed, Source: "keychain",
 			Location: KeychainService + "/" + KeychainAPIKeyAccount, Label: "keychain"}, nil
@@ -310,7 +310,7 @@ func SetAPIKey(key string, useKeychain bool) (ApiKeyResolution, error) {
 func AddAPIKey(key, label string, makeDefault, force bool) (ApiKeyResolution, error) {
 	trimmed := strings.TrimSpace(key)
 	if trimmed == "" {
-		return ApiKeyResolution{}, errs.New(errs.CodeInvalidArgument, "api-key 不能为空")
+		return ApiKeyResolution{}, errs.New(errs.CodeInvalidArgument, "API key cannot be empty")
 	}
 	if err := AssertValidAPIKeyLabel(label); err != nil {
 		return ApiKeyResolution{}, err
@@ -325,8 +325,8 @@ func AddAPIKey(key, label string, makeDefault, force bool) (ApiKeyResolution, er
 
 	existingIdx := indexOfLabel(entries, label)
 	if existingIdx >= 0 && !force {
-		return ApiKeyResolution{}, errs.New(errs.CodeAPIKeyLabelDuplicate, "api-key label 已存在："+label,
-			map[string]any{"hint": "如需覆盖，追加 --force", "label": label})
+		return ApiKeyResolution{}, errs.New(errs.CodeAPIKeyLabelDuplicate, "API key label already exists: "+label,
+			map[string]any{"hint": "Use --force to replace it", "label": label})
 	}
 
 	shouldDefault := makeDefault || len(entries) == 0
@@ -373,7 +373,7 @@ func RemoveAPIKey(label string) (res ApiKeyResolution, removed, newDefault strin
 	}
 	idx := indexOfLabel(entries, label)
 	if idx < 0 {
-		err = errs.New(errs.CodeAPIKeyLabelNotFound, "api-key label 不存在："+label, map[string]any{"label": label})
+		err = errs.New(errs.CodeAPIKeyLabelNotFound, "API key label not found: "+label, map[string]any{"label": label})
 		return
 	}
 	removedDefault := entries[idx].Default
@@ -410,7 +410,7 @@ func SetDefaultAPIKey(label string) (ApiKeyResolution, error) {
 		entries = storedEntriesFromFile(data)
 	}
 	if indexOfLabel(entries, label) < 0 {
-		return ApiKeyResolution{}, errs.New(errs.CodeAPIKeyLabelNotFound, "api-key label 不存在："+label, map[string]any{"label": label})
+		return ApiKeyResolution{}, errs.New(errs.CodeAPIKeyLabelNotFound, "API key label not found: "+label, map[string]any{"label": label})
 	}
 	for i := range entries {
 		entries[i].Default = entries[i].Label == label
@@ -434,7 +434,7 @@ func APIKeyShapeWarning(apiKey string) string {
 	if key == "" || strings.HasPrefix(key, PluginAPIKeyPrefix) {
 		return ""
 	}
-	return "api-key 不是 " + PluginAPIKeyPrefix + " 开头，灯效 / ASR 等插件侧 API 可能返回 401 Invalid plugin API Key"
+	return "API key does not start with " + PluginAPIKeyPrefix + ". Lighting or ASR plugin APIs may return 401 Invalid plugin API Key"
 }
 
 // PluginAPIKeyRejectedHint 组装插件侧 API 回 401 Invalid plugin API Key 时追加的排障
@@ -443,11 +443,11 @@ func APIKeyShapeWarning(apiKey string) string {
 func PluginAPIKeyRejectedHint(apiKey string) string {
 	action := APIKeyShapeWarning(apiKey)
 	if action == "" {
-		action = "api-key 分环境签发，请确认这把 key 属于 " + envhost.Name() +
-			"，或用 PHONE_NOTIFICATIONS_ENV 切到 key 所属环境"
+		action = "API keys are environment-specific. Verify this key belongs to " + envhost.Name() +
+			" or set PHONE_NOTIFICATIONS_ENV to its environment"
 	}
-	return "。当前环境=" + envhost.Name() + "（主机 " + envhost.Host() + "），api-key=" +
-		MaskSecret(apiKey) + "：" + action
+	return ". Current environment=" + envhost.Name() + " (host " + envhost.Host() + "), api-key=" +
+		MaskSecret(apiKey) + ": " + action
 }
 
 // MaskSecret 遮罩密钥用于展示。

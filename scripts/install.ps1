@@ -40,7 +40,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = "Stop"
 
 if ($Beta) {
-    throw "beta 版必须显式指定版本号，例如 -Version 0.10.0-beta.3"
+    throw "Specify beta versions explicitly, e.g. -Version 0.10.0-beta.3"
 }
 
 # These placeholders are rendered by tools/oss-upload during a release. The

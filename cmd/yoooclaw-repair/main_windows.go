@@ -28,7 +28,7 @@ import (
 
 const repairVersion = "native-v2-20260923"
 
-var errNoRepair = errors.New("无需执行旧任务迁移")
+var errNoRepair = errors.New("Legacy task migration is unnecessary")
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--host" {
@@ -36,25 +36,25 @@ func main() {
 	}
 	if len(os.Args) == 3 && os.Args[1] == "--repair-acl" {
 		if err := wintask.GrantTask(os.Args[2]); err != nil {
-			message("未完成权限修复：\n"+diagnostics.SafeError(err), 0x10)
+			message("Permission repair incomplete:\n"+diagnostics.SafeError(err), 0x10)
 			os.Exit(1)
 		}
 		return
 	}
 	if len(os.Args) != 1 {
-		message("不支持的参数", 0x10)
+		message("Unsupported argument", 0x10)
 		os.Exit(1)
 	}
 	report, err := repair()
 	if errors.Is(err, errNoRepair) {
-		message(err.Error()+"\n未修改任务或权限。\n\n检查报告：\n"+report, 0x40)
+		message(err.Error()+"\nTask and permissions unchanged.\n\nInspection report:\n"+report, 0x40)
 		return
 	}
 	if err != nil {
-		message("修复未完成：\n"+diagnostics.SafeError(err)+"\n\n请发送此目录中的日志供排查：\n"+report+"\n请勿反复运行或删除数据。", 0x10)
+		message("Repair incomplete:\n"+diagnostics.SafeError(err)+"\n\nSend logs from this directory for diagnosis:\n"+report+"\nAvoid repeated runs or deleting data.", 0x10)
 		os.Exit(1)
 	}
-	message("修复成功：系统任务已启动，Relay 已连接，间隔 60 秒复查通过。\n\n实际注销/重新登录尚未测试。无需保持本窗口开启。\n报告及备份：\n"+report, 0x40)
+	message("Repair complete. System task started and Relay connected. Verified again after 60 seconds.\n\nLogoff and login have not been tested. You can close this window.\nReport and backup:\n"+report, 0x40)
 }
 
 // This same GUI-subsystem binary is the persistent, no-console task launcher.
@@ -90,10 +90,10 @@ func host() int {
 
 func repair() (report string, err error) {
 	if windows.GetCurrentProcessToken().IsElevated() {
-		return "", fmt.Errorf("请普通双击启动，不要右键以管理员运行；工具会单独请求必要的授权")
+		return "", fmt.Errorf("Launch normally as the current user. The tool will request elevation when needed")
 	}
 	if os.Getenv("YOOOCLAW_HOME") != "" {
-		return "", fmt.Errorf("检测到自定义数据目录，此工具仅处理默认安装")
+		return "", fmt.Errorf("Custom data directory detected. This tool handles default installations only")
 	}
 	sid, err := wintask.CurrentSID()
 	if err != nil {
@@ -107,21 +107,21 @@ func repair() (report string, err error) {
 	bin := filepath.Join(profile, `AppData\Local\YoooClaw\bin`)
 	exe := filepath.Join(bin, "yoooclaw.exe")
 	if info, e := os.Stat(exe); e != nil || !info.Mode().IsRegular() {
-		return "", fmt.Errorf("未找到原生 CLI：%s", exe)
+		return "", fmt.Errorf("Native CLI not found: %s", exe)
 	}
 	if !strings.EqualFold(paths.RootDir(), root) {
-		return "", fmt.Errorf("实际数据目录与用户身份不一致")
+		return "", fmt.Errorf("Actual data directory does not match user identity")
 	}
 	if active := paths.ReadActiveProfile(); active != "" && active != "default" {
-		return "", fmt.Errorf("当前不是 default profile，需要人工核实")
+		return "", fmt.Errorf("Current profile is not default. Verify manually")
 	}
 	p := paths.ForRoot(root, "default")
 	cfg, err := config.Load(p)
 	if err != nil {
-		return "", fmt.Errorf("读取配置失败，不会重新初始化：%w", err)
+		return "", fmt.Errorf("Cannot read configuration; initialization skipped: %w", err)
 	}
 	if cfg.Ingress.Mode != "standalone" || !cfg.Relay.Enabled {
-		return "", fmt.Errorf("当前不是 standalone + Relay 配置，不自动修改 owner 或环境")
+		return "", fmt.Errorf("Expected standalone + Relay configuration. Owner and environment unchanged")
 	}
 	documents, e := windows.KnownFolderPath(windows.FOLDERID_Documents, 0)
 	if e != nil {
@@ -151,7 +151,7 @@ func repair() (report string, err error) {
 	if err != nil {
 		if taskrepair.MissingTask(err) {
 			l.Print("NO_CHANGE: no legacy task/folder exists; no repair needed for this migration case")
-			return report, fmt.Errorf("%w：本机未找到旧 YoooClaw 任务；这不是连接成功的证明", errNoRepair)
+			return report, fmt.Errorf("%w: no legacy YoooClaw task found. Connection status is unverified", errNoRepair)
 		}
 		return report, err
 	}
@@ -164,9 +164,9 @@ func repair() (report string, err error) {
 		enabled, ee := s.Enabled()
 		if e == nil && re == nil && ee == nil && running && enabled && code == 200 && m["ingressMode"] == "standalone" && relay["mode"] == "relay" && relay["connected"] == true {
 			l.Print("NO_CHANGE: task running and enabled, standalone daemon and Relay online; task migration/ACL not modified")
-			return report, fmt.Errorf("%w：当前任务运行、daemon 与 Relay 在线，不打断正常服务；未测试注销登录", errNoRepair)
+			return report, fmt.Errorf("%w: task running, daemon and Relay online. Logoff/login untested", errNoRepair)
 		}
-		return report, fmt.Errorf("daemon 正在运行但未确认任务和 Relay 均正常；此工具不打断现有进程，需另行诊断")
+		return report, fmt.Errorf("Daemon running, but task and Relay health unconfirmed. Investigate without interrupting the process")
 	}
 	raw, err := s.XML()
 	if err != nil {
@@ -180,11 +180,11 @@ func repair() (report string, err error) {
 		return report, err
 	}
 	if running {
-		return report, fmt.Errorf("现有任务正在运行，停止修改以免打断服务")
+		return report, fmt.Errorf("Existing task is running. Stopped to avoid service interruption")
 	}
 	before, err := s.SD()
 	if err != nil {
-		return report, fmt.Errorf("无法备份任务安全描述符，停止修改：%w", err)
+		return report, fmt.Errorf("Cannot back up task security descriptor. Modification stopped: %w", err)
 	}
 	for name, value := range map[string]string{"task-before.xml": strings.Replace(raw, `encoding="UTF-16"`, `encoding="UTF-8"`, 1), "task-before.sddl": before} {
 		if err = os.WriteFile(filepath.Join(report, name), []byte(value), 0600); err != nil {
@@ -199,8 +199,8 @@ func repair() (report string, err error) {
 	} else if !os.IsNotExist(e) {
 		return report, e
 	}
-	if message("将修复当前用户的旧 YoooClaw 登录任务并恢复连接。\n\n只处理该任务，必要时请求一次管理员授权；不修改任务文件夹权限，不删除数据、不更换密钥。\n会在 CLI 安装目录保留一个原生隐藏启动器。\n\n完成前请等待约 1–2 分钟。是否继续？", 0x24) != 6 {
-		return report, fmt.Errorf("用户取消，未修改任务")
+	if message("Repair the current user's legacy YoooClaw logon task and restore connectivity?\n\nOnly this task is updated. Administrator authorization may be requested once. Task folder permissions, data, and keys are preserved. A native hidden launcher will remain in the CLI install directory.\n\nAllow 1–2 minutes to finish.", 0x24) != 6 {
+		return report, fmt.Errorf("User cancelled. Task unchanged")
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -230,7 +230,7 @@ func repair() (report string, err error) {
 		l.Printf("Normal registration failed: %s", diagnostics.SafeError(err))
 		// Never elevate for arbitrary errors or tool/organization policy blocks.
 		if !taskrepair.AccessDenied(err) {
-			return report, fmt.Errorf("任务更新失败（未尝试提权）：%w", err)
+			return report, fmt.Errorf("Task update failed without elevation: %w", err)
 		}
 		if err = elevate(self, sid); err != nil {
 			return report, err
@@ -243,7 +243,7 @@ func repair() (report string, err error) {
 			_ = os.WriteFile(filepath.Join(report, "task-after.sddl"), []byte(after), 0600)
 		}
 		if err = register(); err != nil {
-			return report, fmt.Errorf("授权后仍无法更新任务，可能还有目录权限或策略限制；未扩大放权：%w", err)
+			return report, fmt.Errorf("Task update still failed after authorization; check directory permissions or policy: %w", err)
 		}
 	}
 	if err = s.Refresh(); err != nil {
@@ -257,13 +257,13 @@ func repair() (report string, err error) {
 		return report, err
 	}
 	if !strings.Contains(actual, hostPath) {
-		return report, fmt.Errorf("任务动作未更新到新启动器")
+		return report, fmt.Errorf("Task action does not point to the new launcher")
 	}
 	if err = fsutil.WriteJSON(statePath, autostart.State{Version: 1, Desired: "enabled", Manager: "task-scheduler", Unit: taskrepair.TaskPath, Executable: exe}, 0600); err != nil {
 		return report, err
 	}
 	if err = wintask.Call(s.Task(), "Run", nil); err != nil {
-		return report, fmt.Errorf("任务已更新，但启动失败：%w", err)
+		return report, fmt.Errorf("Task updated, but startup failed: %w", err)
 	}
 	l.Print("Task updated and Run accepted; not yet claiming connected")
 	client := daemon.NewClient(p).WithTimeout(3 * time.Second)
@@ -278,7 +278,7 @@ func repair() (report string, err error) {
 		}
 		state := daemon.State(p)
 		if !running || !enabled || !state.Running || state.Lock == nil {
-			return 0, fmt.Errorf("任务或 daemon 尚未运行")
+			return 0, fmt.Errorf("Task or daemon has not started")
 		}
 		code, body, e := client.Request("GET", "/daemon/status", nil)
 		if e != nil {
@@ -287,7 +287,7 @@ func repair() (report string, err error) {
 		m, _ := body.(map[string]any)
 		relay, _ := m["relay"].(map[string]any)
 		if code != 200 || m["ingressMode"] != "standalone" || relay["mode"] != "relay" || relay["connected"] != true {
-			return 0, fmt.Errorf("daemon 尚未确认 standalone / Relay connected")
+			return 0, fmt.Errorf("Standalone daemon and Relay connection unconfirmed")
 		}
 		return state.Lock.PID, nil
 	}
@@ -299,7 +299,7 @@ func repair() (report string, err error) {
 			break
 		}
 		if time.Now().After(deadline) {
-			return report, fmt.Errorf("任务已修复，但连接未通过验收：%w", err)
+			return report, fmt.Errorf("Task repaired but connection verification failed: %w", err)
 		}
 		time.Sleep(2 * time.Second)
 	}
@@ -310,7 +310,7 @@ func repair() (report string, err error) {
 		return report, e
 	}
 	if second != pid {
-		return report, fmt.Errorf("观察期内 daemon PID 发生变化，需要进一步检查")
+		return report, fmt.Errorf("Daemon PID changed during observation. Investigate further")
 	}
 	l.Printf("SUCCESS: same PID=%d after 60s. Logoff/logon not tested. Old task XML and ACL backed up; historical ACL origin not proven.", pid)
 	return report, nil

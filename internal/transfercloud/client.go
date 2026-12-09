@@ -122,7 +122,7 @@ func secureHTTPClient() *http.Client {
 }
 func (c *Client) CheckAuth() error {
 	if c.apiKey == "" {
-		return failure("API_KEY_REQUIRED", "请先配置 CLI 的 API Key")
+		return failure("API_KEY_REQUIRED", "Configure the CLI API key first")
 	}
 	return nil
 }
@@ -132,18 +132,18 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return failure("CLOUD_REQUEST_INVALID", "迁移请求无效")
+		return failure("CLOUD_REQUEST_INVALID", "Invalid migration request")
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(raw))
 	if err != nil {
-		return failure("CLOUD_REQUEST_INVALID", "迁移服务地址无效")
+		return failure("CLOUD_REQUEST_INVALID", "Invalid migration service address")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-Key-Id", c.apiKey)
 	// Scope belongs to the API key; no scope header is sent.
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return failure("CLOUD_REQUEST_FAILED", "迁移服务请求失败，请检查网络后重试")
+		return failure("CLOUD_REQUEST_FAILED", "Migration service request failed. Check connectivity and retry")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -156,14 +156,14 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil || len(data) > 1<<20 {
-		return failure("CLOUD_RESPONSE_INVALID", "迁移服务响应无效")
+		return failure("CLOUD_RESPONSE_INVALID", "Invalid migration service response")
 	}
 	var envelope struct {
 		Code json.RawMessage `json:"code"`
 		Data json.RawMessage `json:"data"`
 	}
 	if json.Unmarshal(data, &envelope) != nil {
-		return failure("CLOUD_RESPONSE_INVALID", "迁移服务响应无效")
+		return failure("CLOUD_RESPONSE_INVALID", "Invalid migration service response")
 	}
 	var code string
 	if json.Unmarshal(envelope.Code, &code) != nil {
@@ -173,10 +173,10 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 		if !codeRE.MatchString(code) {
 			code = "unknown"
 		}
-		return failure("CLOUD_API_ERROR", "迁移服务请求未成功，错误码 "+code)
+		return failure("CLOUD_API_ERROR", "Migration request failed with code "+code)
 	}
 	if len(envelope.Data) == 0 || string(envelope.Data) == "null" || json.Unmarshal(envelope.Data, out) != nil {
-		return failure("CLOUD_RESPONSE_INVALID", "迁移服务数据无效")
+		return failure("CLOUD_RESPONSE_INVALID", "Invalid migration service data")
 	}
 	return nil
 }
@@ -185,7 +185,7 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 // 记录，因此只放方法、主机、路径和 Retry-After；响应体可能回显凭据，只放进
 // detail 供本地日志使用。
 func httpFailure(req *http.Request, resp *http.Response, apiKey string) (message, detail string) {
-	message = fmt.Sprintf("迁移服务返回 HTTP %d", resp.StatusCode)
+	message = fmt.Sprintf("Migration service returned HTTP %d", resp.StatusCode)
 	if req != nil && req.URL != nil {
 		message += ": " + req.Method + " " + req.URL.Host + req.URL.Path
 	}
@@ -212,13 +212,13 @@ func errorBodyExcerpt(raw []byte, apiKey string) string {
 func validateOSSURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || (u.Port() != "" && u.Port() != "443") || !ossHostRE.MatchString(u.Hostname()) {
-		return nil, failure("CLOUD_URL_INVALID", "迁移服务返回的 OSS 地址无效")
+		return nil, failure("CLOUD_URL_INVALID", "Invalid OSS address from migration service")
 	}
 	return u, nil
 }
 func (c *Client) Create(ctx context.Context, name string) (*UploadTask, error) {
 	if !strings.HasSuffix(name, ".tar.gz") || len(name) > 255 || strings.ContainsAny(name, "/\\\r\n") {
-		return nil, failure("CLOUD_FILE_INVALID", "迁移包必须是 tar.gz 文件")
+		return nil, failure("CLOUD_FILE_INVALID", "Migration package must be a tar.gz file")
 	}
 	var task UploadTask
 	// Creating a task consumes quota: never automatically retry this operation.
@@ -235,7 +235,7 @@ func validateUploadTask(task *UploadTask) error {
 	u, err := validateOSSURL(task.Endpoint)
 	exp, expErr := time.Parse(time.RFC3339, task.Credentials.Expiration)
 	if err != nil || u.RawQuery != "" || (u.Path != "" && u.Path != "/") || !ValidTaskID(task.TaskID) || !validObjectKey(task.TaskID, task.ObjectKey) || !bucketRE.MatchString(task.Bucket) || !regionRE.MatchString(task.Region) || !endpointRE.MatchString(task.Endpoint) || task.Credentials.AccessKeyID == "" || task.Credentials.AccessKeySecret == "" || task.Credentials.SecurityToken == "" || expErr != nil || !exp.After(time.Now()) {
-		return failure("CLOUD_RESPONSE_INVALID", "迁移上传凭据无效或已过期")
+		return failure("CLOUD_RESPONSE_INVALID", "Migration upload credentials invalid or expired")
 	}
 	return nil
 }
@@ -250,21 +250,21 @@ func (c *Client) Refresh(ctx context.Context, original *UploadTask) (*UploadTask
 		return nil, err
 	}
 	if next.TaskID != original.TaskID || next.ObjectKey != original.ObjectKey || next.Bucket != original.Bucket || next.Endpoint != original.Endpoint || next.Region != original.Region || next.FileType != original.FileType || next.FileName != original.FileName {
-		return nil, failure("CLOUD_RESPONSE_INVALID", "迁移上传任务信息不匹配")
+		return nil, failure("CLOUD_RESPONSE_INVALID", "Migration upload task mismatch")
 	}
 	return &next, nil
 }
 
 func (c *Client) Complete(ctx context.Context, id, key string) (*Receipt, error) {
 	if !ValidTaskID(id) || !validObjectKey(id, key) {
-		return nil, failure("INVALID_TASK", "需要有效的 taskId 与 objectKey")
+		return nil, failure("INVALID_TASK", "A valid taskId and objectKey are required")
 	}
 	var receipt Receipt
 	if err := c.call(ctx, http.MethodPost, "/complete", map[string]string{"taskId": id, "objectKey": key}, &receipt); err != nil {
 		return nil, err
 	}
 	if receipt.TaskID != id || receipt.ObjectKey != key || receipt.Status != "COMPLETED" || receipt.FileSize <= 0 {
-		return nil, failure("CLOUD_RESPONSE_INVALID", "迁移上传确认数据无效")
+		return nil, failure("CLOUD_RESPONSE_INVALID", "Invalid migration upload confirmation")
 	}
 	return &receipt, nil
 }
@@ -278,19 +278,19 @@ type downloadLink struct {
 func (c *Client) downloadLink(ctx context.Context, id string) (downloadLink, error) {
 	var result downloadLink
 	if !ValidTaskID(id) {
-		return result, failure("INVALID_TASK", "迁移 taskId 无效")
+		return result, failure("INVALID_TASK", "Invalid migration taskId")
 	}
 	if err := c.call(ctx, http.MethodPost, "/download-url", map[string]string{"taskId": id}, &result); err != nil {
 		return result, err
 	}
 	if result.TaskID != id {
-		return result, failure("CLOUD_RESPONSE_INVALID", "迁移任务不匹配")
+		return result, failure("CLOUD_RESPONSE_INVALID", "Migration task mismatch")
 	}
 	if _, err := validateOSSURL(result.SignedURL); err != nil {
 		return result, err
 	}
 	if int64(result.ExpiresAt) <= time.Now().UnixMilli() {
-		return result, failure("CLOUD_RESPONSE_INVALID", "迁移下载链接有效期缺失或已过期")
+		return result, failure("CLOUD_RESPONSE_INVALID", "Migration download URL expiration missing or expired")
 	}
 	return result, nil
 }
@@ -333,7 +333,7 @@ func (c *Client) FileDownloadURL(ctx context.Context, id string) (string, error)
 // before a long download starts failing range requests.
 func (c *Client) FileDownloadLink(ctx context.Context, id string) (DownloadLink, error) {
 	if strings.TrimSpace(id) == "" || len(id) > 256 {
-		return DownloadLink{}, failure("INVALID_TASK", "录音 taskId 无效")
+		return DownloadLink{}, failure("INVALID_TASK", "Invalid recording taskId")
 	}
 	var result struct {
 		TaskID    string `json:"taskId"`
@@ -344,14 +344,14 @@ func (c *Client) FileDownloadLink(ctx context.Context, id string) (DownloadLink,
 		return DownloadLink{}, err
 	}
 	if result.TaskID != id || int64(result.ExpiresAt) <= time.Now().UnixMilli() {
-		return DownloadLink{}, failure("CLOUD_RESPONSE_INVALID", "录音签名任务不匹配或已过期")
+		return DownloadLink{}, failure("CLOUD_RESPONSE_INVALID", "Recording signing task mismatched or expired")
 	}
 	u, err := validateOSSURL(result.SignedURL)
 	if err != nil {
 		return DownloadLink{}, err
 	}
 	if u.Port() != "" || !strings.Contains(u.Hostname(), ".oss-") {
-		return DownloadLink{}, failure("CLOUD_URL_INVALID", "录音 OSS 地址无效")
+		return DownloadLink{}, failure("CLOUD_URL_INVALID", "Invalid recording OSS address")
 	}
 	return DownloadLink{URL: result.SignedURL, ExpiresAt: time.UnixMilli(int64(result.ExpiresAt))}, nil
 }

@@ -16,18 +16,18 @@ import (
 )
 
 func newProfileCmd() *cobra.Command {
-	c := &cobra.Command{Use: "profile", Short: "多 profile 管理 🟢"}
+	c := &cobra.Command{Use: "profile", Short: "Manage profiles 🟢"}
 
-	listCmd := &cobra.Command{Use: "list", Short: "列出所有 profile，标注 active", Args: cobra.NoArgs, RunE: run(profileList)}
-	useCmd := &cobra.Command{Use: "use <name>", Short: "切换 active profile", Args: cobra.ExactArgs(1), RunE: run(profileUse)}
-	createCmd := &cobra.Command{Use: "create <name>", Short: "新建 profile（走 config init 向导）", Args: cobra.ExactArgs(1), RunE: run(profileCreate)}
-	createCmd.Flags().Bool("non-interactive", false, "跳过向导（配合 --from-file）")
-	createCmd.Flags().String("from-file", "", "从 JSON 文件导入配置（- 为 stdin）")
-	createCmd.Flags().Bool("force", false, "已存在 config 时覆盖")
-	createCmd.Flags().Bool("no-start", false, "当前不启动 daemon")
-	createCmd.Flags().Bool("no-autostart", false, "不配置用户登录自启")
-	deleteCmd := &cobra.Command{Use: "delete <name>", Short: "删除 profile（非 active，需 --yes）", Args: cobra.ExactArgs(1), RunE: run(profileDelete)}
-	deleteCmd.Flags().Bool("yes", false, "跳过确认")
+	listCmd := &cobra.Command{Use: "list", Short: "List profiles and mark the active profile", Args: cobra.NoArgs, RunE: run(profileList)}
+	useCmd := &cobra.Command{Use: "use <name>", Short: "Switch the active profile", Args: cobra.ExactArgs(1), RunE: run(profileUse)}
+	createCmd := &cobra.Command{Use: "create <name>", Short: "Create a profile using the config init wizard", Args: cobra.ExactArgs(1), RunE: run(profileCreate)}
+	createCmd.Flags().Bool("non-interactive", false, "Skip the wizard (use with --from-file)")
+	createCmd.Flags().String("from-file", "", "Import configuration from JSON (- reads stdin)")
+	createCmd.Flags().Bool("force", false, "Replace existing configuration")
+	createCmd.Flags().Bool("no-start", false, "Skip starting the daemon now")
+	createCmd.Flags().Bool("no-autostart", false, "Skip login startup configuration")
+	deleteCmd := &cobra.Command{Use: "delete <name>", Short: "Delete an inactive profile (requires --yes)", Args: cobra.ExactArgs(1), RunE: run(profileDelete)}
+	deleteCmd.Flags().Bool("yes", false, "Skip confirmation")
 
 	c.AddCommand(listCmd, useCmd, createCmd, deleteCmd)
 	return c
@@ -60,8 +60,8 @@ func profileUse(ctx *clictx.Context, _ *cobra.Command, args []string) (any, erro
 	name := args[0]
 	p := paths.For(name)
 	if !fsutil.Exists(p.Dir) {
-		return nil, errs.New(errs.CodeProfileNotFound, "profile `"+name+"` 不存在",
-			map[string]any{"hint": "用 yoooclaw profile create 新建", "checkedPaths": []string{p.Dir}})
+		return nil, errs.New(errs.CodeProfileNotFound, "profile `"+name+"` does not exist",
+			map[string]any{"hint": "Create it with yoooclaw profile create", "checkedPaths": []string{p.Dir}})
 	}
 
 	previous := paths.ReadActiveProfile()
@@ -127,8 +127,8 @@ func profileUse(ctx *clictx.Context, _ *cobra.Command, args []string) (any, erro
 		return result, nil
 	}
 	if !config.Exists(p) {
-		daemonInfo["reason"] = "目标 profile 尚未初始化"
-		daemonInfo["hint"] = "运行 `yoooclaw config init` 后再启动 daemon"
+		daemonInfo["reason"] = "Target profile is not initialized"
+		daemonInfo["hint"] = "Run yoooclaw config init before starting the daemon"
 		return result, nil
 	}
 	targetCtx := &clictx.Context{
@@ -136,13 +136,13 @@ func profileUse(ctx *clictx.Context, _ *cobra.Command, args []string) (any, erro
 	}
 	if err := daemon.PrecheckStart(targetCtx, daemon.StartOpts{}); err != nil {
 		daemonInfo["error"] = err.Error()
-		daemonInfo["hint"] = "修复启动条件后运行 `yoooclaw daemon start`"
+		daemonInfo["hint"] = "Resolve startup issues, then run yoooclaw daemon start"
 		return result, nil
 	}
 	lock, err := startStandalone(targetCtx)
 	if err != nil {
 		daemonInfo["error"] = err.Error()
-		daemonInfo["hint"] = "查看 `yoooclaw daemon logs` 后重新启动"
+		daemonInfo["hint"] = "Check yoooclaw daemon logs, then restart"
 		return result, nil
 	}
 	daemonInfo["started"] = true
@@ -157,7 +157,7 @@ func profileCreate(ctx *clictx.Context, cmd *cobra.Command, args []string) (any,
 	name := args[0]
 	p := paths.For(name)
 	if config.Exists(p) {
-		return nil, errs.New(errs.CodeAlreadyExists, "profile `"+name+"` 已存在")
+		return nil, errs.New(errs.CodeAlreadyExists, "profile `"+name+"` already exists")
 	}
 	subCtx := &clictx.Context{Profile: name, Paths: p, Format: ctx.Format, Quiet: ctx.Quiet, Color: ctx.Color}
 	return initCore(subCtx, initOpts{
@@ -176,20 +176,20 @@ func profileDelete(_ *clictx.Context, cmd *cobra.Command, args []string) (any, e
 		active = paths.DefaultProfile
 	}
 	if name == active {
-		return nil, errs.New(errs.CodeInvalidArgument, "不能删除当前 active profile `"+name+"`",
-			map[string]any{"hint": "先 yoooclaw profile use <其他 profile> 再删除"})
+		return nil, errs.New(errs.CodeInvalidArgument, "Cannot delete active profile `"+name+"`",
+			map[string]any{"hint": "Switch to another profile with yoooclaw profile use before deleting"})
 	}
 	p := paths.For(name)
 	if !fsutil.Exists(p.Dir) {
-		return nil, errs.New(errs.CodeProfileNotFound, "profile `"+name+"` 不存在")
+		return nil, errs.New(errs.CodeProfileNotFound, "profile `"+name+"` does not exist")
 	}
 	if !flagBool(cmd, "yes") {
-		ok, err := prompt.Confirm("确认删除 profile `"+name+"` 及其全部数据？", false)
+		ok, err := prompt.Confirm("Delete profile `"+name+"` and all its data?", false)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, errs.New(errs.CodeConfirmationRequired, "已取消")
+			return nil, errs.New(errs.CodeConfirmationRequired, "Cancelled")
 		}
 	}
 	stoppedPID, err := stopProfileDaemon(p)

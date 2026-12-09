@@ -46,8 +46,8 @@ substitute an earlier item. Use `+latest` only for an explicit unbounded “最�
 
 For the last N days of dictation, use `voice list --last-days N` or `voice search <keyword> --last-days N`. Apply the same day count to `voice apps` when resolving an App in that window.
 
-Use `voice +today` for today. Resolve yesterday or another calendar day as
-`[local midnight, next local midnight)` and pass `--from/--to`.
+Use `voice +today` for today in the host timezone. For today in a different timezone, yesterday, or another calendar day, resolve
+`[midnight, next midnight)` in the user’s timezone and pass `--from/--to`.
 
 `search` matches only final inserted `text`; it does not search App or window names. Use `show` for
 one selected item. Its argument and returned `id` are the stable string `voice_id`, not a database

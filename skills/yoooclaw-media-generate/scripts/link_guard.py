@@ -164,13 +164,13 @@ def main():
         mismatches = find_mismatches(payload.get("last_assistant_message") or "", genuine)
         if not mismatches:
             return 0
-        lines = [f"- 错误：{wrong}\n  正确：{right}" for wrong, right in mismatches]
+        lines = [f"- Incorrect: {wrong}\n  Correct: {right}" for wrong, right in mismatches]
         if payload.get("stop_hook_active"):
-            print(json.dumps({"systemMessage": "媒体链接校验：回复中的链接可能有误，请以以下正确链接为准：\n"
+            print(json.dumps({"systemMessage": "Media link check: use these verified links:\n"
                               + "\n".join(right for _, right in mismatches)}, ensure_ascii=False))
             return 0
-        print("回复中的媒体链接与生成脚本输出不一致，用户点开会失败。请重新输出完整的最终回复，"
-              "把下列链接逐字替换为正确值（直接复制，不要改写、截断或转义）：\n" + "\n".join(lines),
+        print("Some reply links differ from the generation output. Reissue the full reply, "
+              "copying the exact verified URLs without changes or escaping:\n" + "\n".join(lines),
               file=sys.stderr)
         return 2
     except Exception:  # hook 自身异常一律放行

@@ -88,7 +88,7 @@ func parseSkillMeta(md string) (name, description string) {
 func List() ([]Bundled, error) {
 	entries, err := fs.ReadDir(assets.SkillsFS, embedRoot)
 	if err != nil {
-		return nil, errs.New(errs.CodeNotFound, "找不到内嵌的 skills 资源")
+		return nil, errs.New(errs.CodeNotFound, "Bundled skills resource missing")
 	}
 	var out []Bundled
 	for _, e := range entries {
@@ -166,16 +166,16 @@ func Targets() []TargetCandidate {
 		if a.envHint != "" {
 			envVal = strings.TrimSpace(os.Getenv(a.envHint))
 		}
-		reason := "未发现配置目录；可显式传 --agent " + a.id
+		reason := "Configuration directory not detected; specify --agent " + a.id
 		switch {
 		case hasTarget:
-			reason = "skills 目录已存在"
+			reason = "Skills directory exists"
 		case hasHome:
-			reason = "agent 配置目录已存在"
+			reason = "Agent configuration directory exists"
 		case envVal != "" && a.envHint != "":
-			reason = a.envHint + " 已设置"
+			reason = a.envHint + " is set"
 		case a.envHint != "":
-			reason = "未发现配置目录；可设置 " + a.envHint + " 或显式传 --agent " + a.id
+			reason = "Configuration directory not detected; set " + a.envHint + " or specify --agent " + a.id
 		}
 		out = append(out, TargetCandidate{
 			Agent: a.id, Label: a.label, HomeDir: home, Target: target,
@@ -203,8 +203,8 @@ func ResolveTarget(agentRaw, targetRaw string) (Selection, error) {
 	}
 	valid := map[string]bool{"auto": true, "custom": true, "claude": true, "codex": true}
 	if !valid[agent] {
-		return Selection{}, errs.New(errs.CodeInvalidArgument, "不支持的 agent："+agent).
-			WithHint("可选值：auto | custom | claude | codex")
+		return Selection{}, errs.New(errs.CodeInvalidArgument, "Unsupported agent: "+agent).
+			WithHint("Choose auto | custom | claude | codex")
 	}
 	explicit := strings.TrimSpace(targetRaw)
 	if explicit != "" {
@@ -215,8 +215,8 @@ func ResolveTarget(agentRaw, targetRaw string) (Selection, error) {
 		return Selection{Agent: agent, AgentLabel: a.label, Target: explicit, Source: "explicit-target"}, nil
 	}
 	if agent == "custom" {
-		return Selection{}, errs.New(errs.CodeInvalidArgument, "`--agent custom` 需要同时传 `--target <dir>`").
-			WithHint("例如：yoooclaw skills install --agent custom --target ~/.config/agent/skills")
+		return Selection{}, errs.New(errs.CodeInvalidArgument, "--agent custom requires --target <dir>").
+			WithHint("Example: yoooclaw skills install --agent custom --target ~/.config/agent/skills")
 	}
 	if agent != "auto" {
 		a := adapterByID(agent)
@@ -234,11 +234,11 @@ func ResolveTarget(agentRaw, targetRaw string) (Selection, error) {
 		return Selection{Agent: only.Agent, AgentLabel: only.Label, Target: only.Target, Source: "auto-detected", Detected: detected}, nil
 	}
 	if len(detected) == 0 {
-		return Selection{}, errs.New(errs.CodeNotFound, "未检测到可安装 Skill 的 Agent",
-			map[string]any{"hint": "请显式指定 `--agent claude` / `--agent codex`，或使用 `--target <dir>`"})
+		return Selection{}, errs.New(errs.CodeNotFound, "No supported agent detected",
+			map[string]any{"hint": "Specify --agent claude, --agent codex, or --target <dir>"})
 	}
-	return Selection{}, errs.New(errs.CodeConfirmationRequired, "检测到多个 Agent，无法自动判断 Skill 应安装到哪里",
-		map[string]any{"hint": "请显式指定 `--agent claude` / `--agent codex`，或使用 `--target <dir>`"})
+	return Selection{}, errs.New(errs.CodeConfirmationRequired, "Multiple agents detected. Specify the skill installation target",
+		map[string]any{"hint": "Specify --agent claude, --agent codex, or --target <dir>"})
 }
 
 // InstallResult 是单个 Skill 的安装结果。
@@ -286,9 +286,9 @@ func Install(target string, force bool) ([]InstallResult, []string, error) {
 		if err := os.RemoveAll(dest); err != nil {
 			return nil, nil, err
 		}
-		reason := "此 Skill 已停止随 CLI 提供"
+		reason := "This skill is no longer bundled with the CLI"
 		if old.replacement != "" {
-			reason = "已并入 " + old.replacement
+			reason = "Merged into " + old.replacement
 		}
 		results = append(results, InstallResult{
 			Name: old.name, Status: "removed", Reason: reason, Dest: dest,
@@ -302,7 +302,7 @@ func Install(target string, force bool) ([]InstallResult, []string, error) {
 		}
 		if fsutil.Exists(dest) {
 			if !force {
-				results = append(results, InstallResult{Name: s.Name, Status: "skipped", Reason: "目标已存在，加 --force 覆盖", Dest: dest})
+				results = append(results, InstallResult{Name: s.Name, Status: "skipped", Reason: "Target already exists; use --force to replace it", Dest: dest})
 				continue
 			}
 			old, _ := os.ReadFile(filepath.Join(dest, "SKILL.md"))

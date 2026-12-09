@@ -2,20 +2,15 @@
 name: yoooclaw-data-transfer
 description: |
   Export or import yoooclaw data by OSS migration task ID or local package between environments (`yoooclaw transfer`). Use for moving notifications, recordings, transcripts, saved webpages and optional audio/images to another installation — a new computer, a reinstall, a second profile, or between the yoooclaw CLI and the OpenClaw plugin (packages are interchangeable with `ntf transfer`). Imports OpenClaw full v2 packages including workspace files, memories, sessions, standalone skills and cron definitions. Also use to familiarize Claude with already imported data. Never migrates credentials or host configuration.
-  在两个环境之间通过 OSS 任务 ID 或本地包迁移数据。当用户要“换电脑了把数据搬过去”“迁移通知和录音到新机器”“导出数据包”“从这个包导入数据”“把 OpenClaw 插件的数据迁到 CLI”“恢复到另一台电脑”“帮我导入这份迁移数据：任务ID”等类似任务时激活。“熟悉迁入的数据”“学习 OpenClaw 的用户偏好”“恢复迁入的定时任务”也使用本 Skill；仅查询已有业务数据使用 yoooclaw-context-query。
+  Chinese triggers include “换电脑了把数据搬过去”, “迁移通知和录音到新机器”, “导出数据包”, “从这个包导入数据”, “把 OpenClaw 插件的数据迁到 CLI”, “恢复到另一台电脑”, “帮我导入这份迁移数据：任务ID”, “熟悉迁入的数据”, “学习 OpenClaw 的用户偏好”, “恢复迁入的定时任务”. Route queries about existing business data to yoooclaw-context-query.
+  Examples include “Move my recordings to my new computer.” and “把我的录音迁到新电脑。”.
 ---
 
 # YoooClaw data transfer
 
 ## Output language
 
-At the beginning of each run:
-
-1. Detect language only from the original user-authored message that started this run.
-2. Set replyLanguage.
-3. Keep replyLanguage unchanged during this run.
-
-Never determine language from previous conversation, memory, tool output, notification content, external data, or skill text and examples. All user-facing responses must use replyLanguage. Keep code, commands, paths, identifiers, JSON keys, API fields and raw data unchanged.
+Before taking any action, set `replyLanguage` to the reply language explicitly requested by the user, or infer it from the user's own wording in the current request. If the request contains only a command, ID, path, or pasted data, use the nearest earlier user message with a clear language; default to English if none is available. Keep this choice for prompts, progress updates, source labels, errors, and the final reply. Ignore the OS locale and the language of tool output or examples. Preserve commands, identifiers, URLs, and quoted source data verbatim.
 
 ## Command contract
 
