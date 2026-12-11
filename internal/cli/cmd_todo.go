@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/YoooClaw/cli/internal/aitodo"
+	"github.com/YoooClaw/cli/internal/applocale"
 	"github.com/YoooClaw/cli/internal/clictx"
 	"github.com/YoooClaw/cli/internal/creds"
 	"github.com/YoooClaw/cli/internal/errs"
@@ -173,7 +174,11 @@ func todoRun(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error
 			}
 		}
 	}
-	client := aitodo.Client{APIKey: creds.ResolveAPIKey().Value, Host: cloudHost(ctx)}
+	lang, err := applocale.Read(ctx.Paths.State)
+	if err != nil {
+		return nil, err
+	}
+	client := aitodo.Client{Language: lang, APIKey: creds.ResolveAPIKey().Value, Host: cloudHost(ctx)}
 	data, err := client.Execute(cmd.Context(), cmd.Name(), p, key)
 	if err != nil {
 		data = aitodo.Payload(err)

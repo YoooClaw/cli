@@ -28,6 +28,7 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(
 		newConfigCmd(),
+		newLocaleCmd(),
 		newEnvCmd(),
 		newProfileCmd(),
 		newAuthCmd(),

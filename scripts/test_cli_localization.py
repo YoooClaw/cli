@@ -48,6 +48,7 @@ def verify(binary, root):
         text = doc.read_text(encoding="utf-8")
         description = text.split("---", 2)[1]
         assert "Examples include" in description and re.search(r"[\u3400-\u9fff]", description), doc
+        assert "yoooclaw locale get --format json" in text, doc
         assert "## Output language" in text and "replyLanguage" in text, doc
     print(f"Verified {count} command help pages and {len(docs)} installed skills.")
 

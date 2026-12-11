@@ -332,6 +332,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 }
 
 type server struct {
+	localeMu                sync.Mutex
 	contextOnce             sync.Once
 	contextDelivery         chan struct{}
 	contextLog              *contextevent.Log

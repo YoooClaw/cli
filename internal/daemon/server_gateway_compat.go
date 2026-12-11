@@ -5,12 +5,45 @@ import (
 	"strings"
 	"time"
 
+	"github.com/YoooClaw/cli/internal/applocale"
 	"github.com/YoooClaw/cli/internal/version"
 )
 
 func (s *server) handleGatewayCompat(w http.ResponseWriter, r *http.Request, path string) {
 	method := strings.TrimPrefix(path, "/gateway/")
 	switch method {
+	case "plugin.locale.get":
+		tag, err := applocale.Read(s.ctx.Paths.State)
+		if err != nil {
+			gatewayErr(w, "INTERNAL_ERROR", "Could not read App locale")
+			return
+		}
+		gatewayOK(w, applocale.Result(tag))
+	case "plugin.locale.set":
+		var body struct {
+			Locale string `json:"locale"`
+		}
+		if !decodeBody(w, r, &body) {
+			return
+		}
+		if !applocale.Valid(body.Locale) {
+			gatewayErr(w, "INVALID_LOCALE", "Expected a BCP 47 language tag")
+			return
+		}
+		s.localeMu.Lock()
+		defer s.localeMu.Unlock()
+		previous, err := applocale.Read(s.ctx.Paths.State)
+		if err != nil {
+			gatewayErr(w, "INTERNAL_ERROR", "Could not read App locale")
+			return
+		}
+		if previous != body.Locale {
+			if err := applocale.Save(s.ctx.Paths.State, body.Locale); err != nil {
+				gatewayErr(w, "INTERNAL_ERROR", "Could not save App locale")
+				return
+			}
+		}
+		gatewayOK(w, map[string]any{"locale": body.Locale, "previous": nilIfEmptyStr(previous), "changed": previous != body.Locale})
 	case "health":
 		var body map[string]any
 		if !decodeBody(w, r, &body) {
