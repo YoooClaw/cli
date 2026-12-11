@@ -7,7 +7,7 @@ import (
 )
 
 func newLocaleCmd() *cobra.Command {
-	c := &cobra.Command{Use: "locale", Short: "Inspect the App language for this profile"}
+	c := &cobra.Command{Use: "language", Short: "Inspect the App language for this profile"}
 	c.AddCommand(&cobra.Command{
 		Use:   "get",
 		Short: "Read the last synced App language (null before the first sync)",

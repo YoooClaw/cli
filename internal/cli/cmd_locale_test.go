@@ -31,7 +31,7 @@ func TestLocaleAndTodoUseSelectedProfile(t *testing.T) {
 		profile string
 		tag     any
 	}{{"phone", "zh-Hant"}, {"other", nil}} {
-		out, code := execCLI(t, "--profile", tc.profile, "locale", "get", "--format", "json")
+		out, code := execCLI(t, "--profile", tc.profile, "language", "get", "--format", "json")
 		if code != 0 || decode(t, out)["locale"] != tc.tag {
 			t.Fatal(out)
 		}

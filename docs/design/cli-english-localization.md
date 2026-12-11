@@ -30,7 +30,7 @@
 | 2 个英文为主 | context-query、data-transfer | 保留有助于中文识别的触发词和例句，补对等英文场景。来源标签和迁移交接模板随请求语言输出，验证英文请求不会带出固定中文标签。 |
 | 3 个文档已全英文 | context-to-memory、data、voice-hotwords | 做英文发现和调用回归，检查示例能运行、输出能解释。 |
 
-每个 Skill 的第一步确定本次回复语言，优先采用用户明确指定的语言，否则根据本次提问判断。语言不明确时沿用上一轮助手回复的语言。首轮无法判断时运行 `yc locale get --format json`，按当前 profile 的 App 语言回复。返回 null 表示尚无偏好。每个 Skill 的 description 同时提供中英文触发示例，后续翻译保留已有中文示例。英文验收应覆盖完整任务，例如用英文查询今天的安排，核对日历、提醒和 App 待办的日期范围、来源标签及状态。仅扫描中文字符会把合法触发词、用户数据和真实缺陷混在一起。[内置目录](../../skills) · [查询回复规则](../../skills/yoooclaw-context-query/SKILL.md) · [媒体脚本](../../skills/yoooclaw-media-generate/scripts)
+每个 Skill 的第一步确定本次回复语言，优先采用用户明确指定的语言，否则根据本次提问判断。语言不明确时沿用上一轮助手回复的语言。首轮无法判断时运行 `yc language get --format json`，按当前 profile 的 App 语言回复。返回 null 表示尚无偏好。每个 Skill 的 description 同时提供中英文触发示例，后续翻译保留已有中文示例。英文验收应覆盖完整任务，例如用英文查询今天的安排，核对日历、提醒和 App 待办的日期范围、来源标签及状态。仅扫描中文字符会把合法触发词、用户数据和真实缺陷混在一起。[内置目录](../../skills) · [查询回复规则](../../skills/yoooclaw-context-query/SKILL.md) · [媒体脚本](../../skills/yoooclaw-media-generate/scripts)
 
 ## 实施顺序和发布验收
 
