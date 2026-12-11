@@ -51,7 +51,7 @@ func (e *RelayEgress) PushEventTo(label string, event string, payload any) error
 		return nil
 	}
 	if !e.sup.PushEventTo(label, event, payload) {
-		return fmt.Errorf("client %q 没有在线隧道，事件已丢弃", label)
+		return fmt.Errorf("Client %q has no online tunnel; event dropped", label)
 	}
 	return nil
 }
@@ -115,13 +115,13 @@ func (e *ProxyEgress) deliver(event string, body []byte) {
 		}
 		if !retryable || attempt >= len(e.retryDelays) {
 			if e.logger != nil {
-				e.logger.Warn(fmt.Sprintf("egress 回投失败（放弃）event=%s attempts=%d: %v", event, attempt+1, err))
+				e.logger.Warn(fmt.Sprintf("Egress callback abandoned event=%s attempts=%d: %v", event, attempt+1, err))
 			}
 			return
 		}
 		delay := e.retryDelays[attempt]
 		if e.logger != nil {
-			e.logger.Warn(fmt.Sprintf("egress 回投失败 event=%s attempt=%d，%s 后重试: %v", event, attempt+1, delay, err))
+			e.logger.Warn(fmt.Sprintf("Egress callback failed event=%s attempt=%d; retry after %s: %v", event, attempt+1, delay, err))
 		}
 		time.Sleep(delay)
 	}
@@ -142,7 +142,7 @@ func (e *ProxyEgress) post(body []byte) (retryable bool, err error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp.StatusCode >= 500, fmt.Errorf("egress 回调返回 %d", resp.StatusCode)
+		return resp.StatusCode >= 500, fmt.Errorf("Egress callback returned %d", resp.StatusCode)
 	}
 	return false, nil
 }

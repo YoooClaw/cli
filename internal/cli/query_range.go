@@ -10,7 +10,7 @@ import (
 )
 
 func addLastDaysFlag(cmd *cobra.Command) {
-	cmd.Flags().String("last-days", "", "最近 `N` 天，N 为正整数。以查询时刻为终点，每天按连续 24 小时计算，含起点、不含终点。与显式日期范围互斥")
+	cmd.Flags().String("last-days", "", "Last `N` days (positive integer). Uses elapsed 24-hour periods ending now, inclusive start and exclusive end. Conflicts with explicit date ranges")
 }
 
 func lastDaysWindow(cmd *cobra.Command) (time.Duration, error) {
@@ -20,18 +20,18 @@ func lastDaysWindow(cmd *cobra.Command) (time.Duration, error) {
 	days, err := strconv.ParseInt(flagStr(cmd, "last-days"), 10, 64)
 	const day = 24 * time.Hour
 	if days > math.MaxInt64/int64(day) {
-		return 0, errs.New(errs.CodeInvalidArgument, "--last-days 指定的时间范围过大，请缩短天数")
+		return 0, errs.New(errs.CodeInvalidArgument, "--last-days is too large. Use fewer days")
 	}
 	if err != nil || days <= 0 {
-		return 0, errs.New(errs.CodeInvalidArgument, "--last-days 须为正整数")
+		return 0, errs.New(errs.CodeInvalidArgument, "--last-days must be a positive integer")
 	}
 	for _, flag := range []string{"from", "to", "date", "from-date", "to-date"} {
 		if cmd.Flags().Changed(flag) {
-			return 0, errs.Newf(errs.CodeInvalidArgument, "--last-days 与 --%s 不能同时使用", flag)
+			return 0, errs.Newf(errs.CodeInvalidArgument, "--last-days conflicts with --%s", flag)
 		}
 	}
 	if flagBool(cmd, "all") {
-		return 0, errs.New(errs.CodeInvalidArgument, "--last-days 与 --all 不能同时使用")
+		return 0, errs.New(errs.CodeInvalidArgument, "--last-days conflicts with --all")
 	}
 	return time.Duration(days) * day, nil
 }

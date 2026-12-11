@@ -56,18 +56,18 @@ var localServiceClient = &http.Client{
 
 func (s *server) handleLocalService(w http.ResponseWriter, r *http.Request, path string) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, errBody("METHOD_NOT_ALLOWED", "只接受 POST 信封"))
+		writeJSON(w, 405, errBody("METHOD_NOT_ALLOWED", "Only POST envelopes are accepted"))
 		return
 	}
 	rest := strings.TrimPrefix(path, "/local-services/")
 	name, sub, _ := strings.Cut(rest, "/")
 	if !localServiceNamePattern.MatchString(name) {
-		writeJSON(w, 404, errBody(errs.CodeNotFound, "未知服务"))
+		writeJSON(w, 404, errBody(errs.CodeNotFound, "Unknown service"))
 		return
 	}
 	entry, err := readLocalService(name)
 	if err != nil {
-		writeJSON(w, 503, errBody("SERVICE_UNAVAILABLE", "服务未登记："+name))
+		writeJSON(w, 503, errBody("SERVICE_UNAVAILABLE", "Unregistered service: "+name))
 		return
 	}
 	var env localServiceEnvelope
@@ -79,7 +79,7 @@ func (s *server) handleLocalService(w http.ResponseWriter, r *http.Request, path
 		method = http.MethodGet
 	}
 	if method != http.MethodGet && method != http.MethodPost {
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "method 只支持 GET / POST"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "method must be GET or POST"))
 		return
 	}
 	target := entry.BaseURL + "/" + sub
@@ -92,7 +92,7 @@ func (s *server) handleLocalService(w http.ResponseWriter, r *http.Request, path
 	}
 	req, err := http.NewRequestWithContext(r.Context(), method, target, body)
 	if err != nil {
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "无效的路径"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Invalid path"))
 		return
 	}
 	if body != nil {
@@ -103,22 +103,22 @@ func (s *server) handleLocalService(w http.ResponseWriter, r *http.Request, path
 	}
 	resp, err := localServiceClient.Do(req)
 	if err != nil {
-		s.logger.Warn("local-services: " + name + " 请求失败：" + err.Error())
-		writeJSON(w, 502, errBody("SERVICE_UNAVAILABLE", "服务没有响应："+name))
+		s.logger.Warn("local-services: " + name + " request failed: " + err.Error())
+		writeJSON(w, 502, errBody("SERVICE_UNAVAILABLE", "No service response: "+name))
 		return
 	}
 	defer resp.Body.Close()
 	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "不支持流式响应"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Streaming responses are unsupported"))
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxLocalServiceRespSize+1))
 	if err != nil {
-		writeJSON(w, 502, errBody("SERVICE_UNAVAILABLE", "读取服务响应失败"))
+		writeJSON(w, 502, errBody("SERVICE_UNAVAILABLE", "Cannot read service response"))
 		return
 	}
 	if len(raw) > maxLocalServiceRespSize {
-		writeJSON(w, 502, errBody("RESPONSE_TOO_LARGE", "服务响应过大"))
+		writeJSON(w, 502, errBody("RESPONSE_TOO_LARGE", "Service response too large"))
 		return
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
@@ -139,11 +139,11 @@ func readLocalService(name string) (localServiceEntry, error) {
 	}
 	u, err := url.Parse(strings.TrimRight(entry.BaseURL, "/"))
 	if err != nil || u.Scheme != "http" || u.Path != "" || u.RawQuery != "" || u.User != nil {
-		return localServiceEntry{}, errors.New("baseUrl 无效")
+		return localServiceEntry{}, errors.New("Invalid baseUrl")
 	}
 	ip := net.ParseIP(u.Hostname())
 	if u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return localServiceEntry{}, errors.New("baseUrl 只能是回环地址")
+		return localServiceEntry{}, errors.New("baseUrl must be a loopback address")
 	}
 	entry.BaseURL = u.String()
 	return entry, nil

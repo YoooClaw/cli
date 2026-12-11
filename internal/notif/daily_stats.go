@@ -188,7 +188,7 @@ func (s *Storage) saveDailyStats(idx dailyStatsIndex) {
 	}
 	if err != nil {
 		s.removeDailyStats(idx.Date)
-		s.logger.Warn("通知日统计索引写入失败，将按源文件重建: " + idx.Date)
+		s.logger.Warn("Cannot write daily notification index; rebuilding from source: " + idx.Date)
 	}
 }
 
@@ -203,7 +203,7 @@ func (s *Storage) removeDailyStats(date string) {
 func (s *Storage) finishDailyStats(idx dailyStatsIndex, baselineErr error, entries []StoredNotification) {
 	if baselineErr != nil {
 		s.removeDailyStats(idx.Date)
-		s.logger.Warn("通知日统计基线不可读，将按源文件重建: " + idx.Date)
+		s.logger.Warn("Daily notification baseline unreadable; rebuilding from source: " + idx.Date)
 		return
 	}
 	_, info, err := s.dailyStatsSource(idx.Date)

@@ -3,8 +3,8 @@
   "presets": [
     {
       "presetId": "red-steady",
-      "displayName": "红色常亮",
-      "description": "红灯持续亮起 5 秒",
+      "displayName": "Steady red",
+      "description": "Steady red light for 5 seconds",
       "repeat_times": 1,
       "segments": [
         {
@@ -22,8 +22,8 @@
     },
     {
       "presetId": "red-breath",
-      "displayName": "红色呼吸",
-      "description": "红色缓慢呼吸约两轮",
+      "displayName": "Breathing red",
+      "description": "About two slow red breathing cycles",
       "repeat_times": 1,
       "segments": [
         {
@@ -47,8 +47,8 @@
     },
     {
       "presetId": "red-strobe-3",
-      "displayName": "红色三闪",
-      "description": "红色短促频闪，体感接近三闪",
+      "displayName": "Three red flashes",
+      "description": "A short red strobe of about three flashes",
       "repeat_times": 1,
       "segments": [
         {
@@ -67,8 +67,8 @@
     },
     {
       "presetId": "green-steady",
-      "displayName": "绿色常亮",
-      "description": "绿灯持续亮起 5 秒",
+      "displayName": "Steady green",
+      "description": "Steady green light for 5 seconds",
       "repeat_times": 1,
       "segments": [
         {
@@ -86,8 +86,8 @@
     },
     {
       "presetId": "green-breath",
-      "displayName": "绿色呼吸",
-      "description": "绿色缓慢呼吸约两轮",
+      "displayName": "Breathing green",
+      "description": "About two slow green breathing cycles",
       "repeat_times": 1,
       "segments": [
         {
@@ -111,8 +111,8 @@
     },
     {
       "presetId": "blue-wave",
-      "displayName": "蓝色波浪",
-      "description": "蓝色从左到右流动一轮",
+      "displayName": "Blue wave",
+      "description": "One left-to-right blue wave",
       "repeat_times": 1,
       "segments": [
         {
@@ -139,8 +139,8 @@
     },
     {
       "presetId": "blue-breath",
-      "displayName": "蓝色呼吸",
-      "description": "蓝色缓慢呼吸约两轮",
+      "displayName": "Breathing blue",
+      "description": "About two slow blue breathing cycles",
       "repeat_times": 1,
       "segments": [
         {
@@ -164,8 +164,8 @@
     },
     {
       "presetId": "yellow-strobe-3",
-      "displayName": "黄色三闪",
-      "description": "黄色短促频闪，体感接近三闪",
+      "displayName": "Three yellow flashes",
+      "description": "A short yellow strobe of about three flashes",
       "repeat_times": 1,
       "segments": [
         {

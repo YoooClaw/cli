@@ -13,27 +13,27 @@ import (
 )
 
 func newSummaryJobCmd() *cobra.Command {
-	c := &cobra.Command{Use: "summary-job", Short: "分片通知总结任务：大批量通知切片→逐片总结→合并结果 🟢"}
+	c := &cobra.Command{Use: "summary-job", Short: "Summarize large notification sets in chunks and merge the results 🟢"}
 
-	create := &cobra.Command{Use: "create", Short: "创建分片通知总结任务", Args: cobra.NoArgs, RunE: run(summaryJobCreate)}
+	create := &cobra.Command{Use: "create", Short: "Create a chunked notification summary job", Args: cobra.NoArgs, RunE: run(summaryJobCreate)}
 	addQueryFlagsWithLimit(create, strconv.Itoa(summaryjob.DefaultJobLimit))
-	create.Flags().String("chunk-size", strconv.Itoa(summaryjob.DefaultChunkSize), "每个分片的通知条数")
-	create.Flags().String("max-content", strconv.Itoa(summaryjob.DefaultMaxContent), "分片中单条通知标题/正文最大字数")
+	create.Flags().String("chunk-size", strconv.Itoa(summaryjob.DefaultChunkSize), "Notifications per chunk")
+	create.Flags().String("max-content", strconv.Itoa(summaryjob.DefaultMaxContent), "Maximum characters per notification title or body in a chunk")
 
-	status := &cobra.Command{Use: "status <id>", Short: "查看任务状态", Args: cobra.ExactArgs(1), RunE: run(summaryJobStatus)}
-	next := &cobra.Command{Use: "next <id>", Short: "领取或重试下一个待总结分片", Args: cobra.ExactArgs(1), RunE: run(summaryJobNext)}
+	status := &cobra.Command{Use: "status <id>", Short: "Show job status", Args: cobra.ExactArgs(1), RunE: run(summaryJobStatus)}
+	next := &cobra.Command{Use: "next <id>", Short: "Claim or retry the next chunk", Args: cobra.ExactArgs(1), RunE: run(summaryJobNext)}
 
-	commit := &cobra.Command{Use: "commit <id>", Short: "提交分片摘要并标记分片完成", Args: cobra.ExactArgs(1), RunE: run(summaryJobCommit)}
-	commit.Flags().String("chunk-id", "", "next 返回的分片 id（必填）")
-	commit.Flags().String("summary", "", "直接传入分片摘要文本")
-	commit.Flags().String("summary-file", "", "读取文件内容作为分片摘要")
+	commit := &cobra.Command{Use: "commit <id>", Short: "Submit a summary and mark the chunk complete", Args: cobra.ExactArgs(1), RunE: run(summaryJobCommit)}
+	commit.Flags().String("chunk-id", "", "Chunk ID returned by next (required)")
+	commit.Flags().String("summary", "", "Chunk summary text")
+	commit.Flags().String("summary-file", "", "Read the chunk summary from a file")
 
-	runc := &cobra.Command{Use: "run <id>", Short: "用抽取式摘要自动处理待总结分片（无需模型）", Args: cobra.ExactArgs(1), RunE: run(summaryJobRun)}
-	runc.Flags().String("max-chunks", strconv.Itoa(summaryjob.DefaultRunMaxChunks), "本次最多自动处理的分片数")
-	runc.Flags().Bool("include-result", false, "完成时在输出中包含 markdown 结果")
+	runc := &cobra.Command{Use: "run <id>", Short: "Summarize pending chunks using extractive summaries (no model required)", Args: cobra.ExactArgs(1), RunE: run(summaryJobRun)}
+	runc.Flags().String("max-chunks", strconv.Itoa(summaryjob.DefaultRunMaxChunks), "Maximum chunks to process in this run")
+	runc.Flags().Bool("include-result", false, "Include Markdown results when complete")
 
-	result := &cobra.Command{Use: "result <id>", Short: "合并已提交的分片摘要并返回结果", Args: cobra.ExactArgs(1), RunE: run(summaryJobResult)}
-	cancel := &cobra.Command{Use: "cancel <id>", Short: "取消任务（保留已落盘分片与摘要）", Args: cobra.ExactArgs(1), RunE: run(summaryJobCancel)}
+	result := &cobra.Command{Use: "result <id>", Short: "Merge submitted chunk summaries and return results", Args: cobra.ExactArgs(1), RunE: run(summaryJobResult)}
+	cancel := &cobra.Command{Use: "cancel <id>", Short: "Cancel the job and retain persisted chunks and summaries", Args: cobra.ExactArgs(1), RunE: run(summaryJobCancel)}
 
 	c.AddCommand(create, status, next, commit, runc, result, cancel)
 	return c
@@ -46,7 +46,7 @@ func parsePositiveInt(cmd *cobra.Command, flag string, def int) (int, error) {
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n <= 0 || strconv.Itoa(n) != raw {
-		return 0, errs.Newf(errs.CodeInvalidArgument, "--%s 必须是大于 0 的整数", flag)
+		return 0, errs.Newf(errs.CodeInvalidArgument, "--%s must be a positive integer", flag)
 	}
 	return n, nil
 }
@@ -92,7 +92,7 @@ func summaryJobNext(ctx *clictx.Context, _ *cobra.Command, args []string) (any, 
 func summaryJobCommit(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	chunkID := flagStr(cmd, "chunk-id")
 	if chunkID == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "--chunk-id 必填")
+		return nil, errs.New(errs.CodeInvalidArgument, "--chunk-id is required")
 	}
 	text, err := resolveSummaryText(cmd)
 	if err != nil {
@@ -105,20 +105,20 @@ func resolveSummaryText(cmd *cobra.Command) (string, error) {
 	summary := flagStr(cmd, "summary")
 	summaryFile := flagStr(cmd, "summary-file")
 	if summary != "" && summaryFile != "" {
-		return "", errs.New(errs.CodeInvalidArgument, "--summary 和 --summary-file 只能二选一")
+		return "", errs.New(errs.CodeInvalidArgument, "Choose either --summary or --summary-file")
 	}
 	if summary == "" && summaryFile == "" {
-		return "", errs.New(errs.CodeInvalidArgument, "必须提供 --summary 或 --summary-file")
+		return "", errs.New(errs.CodeInvalidArgument, "Provide --summary or --summary-file")
 	}
 	if summary != "" {
 		return summary, nil
 	}
 	raw, err := os.ReadFile(summaryFile)
 	if err != nil {
-		return "", errs.Newf(errs.CodeNotFound, "无法读取 --summary-file: %s", summaryFile)
+		return "", errs.Newf(errs.CodeNotFound, "Cannot read --summary-file: %s", summaryFile)
 	}
 	if strings.TrimSpace(string(raw)) == "" {
-		return "", errs.New(errs.CodeInvalidArgument, "分片摘要不能为空")
+		return "", errs.New(errs.CodeInvalidArgument, "Chunk summary cannot be empty")
 	}
 	return string(raw), nil
 }

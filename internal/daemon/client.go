@@ -75,7 +75,7 @@ func (c *Client) Request(method, path string, body any) (int, any, error) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
 	if err != nil {
-		return 0, nil, errs.New(errs.CodeNetworkError, "构造请求失败")
+		return 0, nil, errs.New(errs.CodeNetworkError, "Cannot construct request")
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
@@ -86,11 +86,11 @@ func (c *Client) Request(method, path string, body any) (int, any, error) {
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		if isTimeoutErr(err) {
-			return 0, nil, errs.New(errs.CodeDaemonUnresponsive, "daemon 响应超时（进程可能仍在运行，只是繁忙）",
-				map[string]any{"hint": "稍后重试；持续超时再考虑 yoooclaw daemon restart", "baseUrl": c.BaseURL, "cause": err.Error()})
+			return 0, nil, errs.New(errs.CodeDaemonUnresponsive, "Daemon request timed out (the process may be busy)",
+				map[string]any{"hint": "Retry later. If timeouts persist, run yoooclaw daemon restart", "baseUrl": c.BaseURL, "cause": err.Error()})
 		}
-		return 0, nil, errs.New(errs.CodeDaemonNotRunning, "daemon 未启动或无响应",
-			map[string]any{"hint": "先执行 yoooclaw daemon start", "baseUrl": c.BaseURL, "cause": err.Error()})
+		return 0, nil, errs.New(errs.CodeDaemonNotRunning, "Daemon is stopped or unresponsive",
+			map[string]any{"hint": "Run yoooclaw daemon start first", "baseUrl": c.BaseURL, "cause": err.Error()})
 	}
 	defer resp.Body.Close()
 	text, _ := io.ReadAll(resp.Body)
@@ -101,7 +101,7 @@ func (c *Client) Request(method, path string, body any) (int, any, error) {
 		}
 	}
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return resp.StatusCode, parsed, errs.New(errs.CodeUnauthorized, "daemon 拒绝鉴权（token 不一致）",
+		return resp.StatusCode, parsed, errs.New(errs.CodeUnauthorized, "Daemon rejected authentication (token mismatch)",
 			map[string]any{"status": resp.StatusCode})
 	}
 	return resp.StatusCode, parsed, nil
@@ -129,8 +129,8 @@ func daemonBaseURL(bind string, port int) string {
 func AssertRunning(p paths.Paths) error {
 	state := State(p)
 	if !state.Running {
-		return errs.New(errs.CodeDaemonNotRunning, "daemon 未运行",
-			map[string]any{"hint": "先执行 yoooclaw daemon start", "stale": state.Stale})
+		return errs.New(errs.CodeDaemonNotRunning, "Daemon is not running",
+			map[string]any{"hint": "Run yoooclaw daemon start first", "stale": state.Stale})
 	}
 	return nil
 }
@@ -151,9 +151,9 @@ func (c *Client) RequestRaw(path string, body io.Reader, mimeType, key string) (
 	resp, e := http.DefaultClient.Do(req)
 	if e != nil {
 		if isTimeoutErr(e) {
-			return nil, errs.New(errs.CodeDaemonUnresponsive, "daemon 响应超时")
+			return nil, errs.New(errs.CodeDaemonUnresponsive, "Daemon request timed out")
 		}
-		return nil, errs.New(errs.CodeDaemonNotRunning, "daemon 未运行；请执行 yc daemon start")
+		return nil, errs.New(errs.CodeDaemonNotRunning, "Daemon stopped. Run yc daemon start")
 	}
 	defer resp.Body.Close()
 	var result any

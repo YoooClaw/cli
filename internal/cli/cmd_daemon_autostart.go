@@ -23,14 +23,14 @@ import (
 const managedDaemonReadyTimeout = 15 * time.Second
 
 func newDaemonAutostartCmd() *cobra.Command {
-	c := &cobra.Command{Use: "autostart", Short: "管理用户登录时自动启动"}
-	enable := &cobra.Command{Use: "enable", Short: "启用自启并立即启动 daemon", Args: cobra.NoArgs, RunE: run(daemonAutostartEnable)}
-	enable.Flags().Bool("boot", false, "Linux：开启当前用户 linger，支持无人登录时开机启动")
-	enable.Flags().Bool("no-start", false, "只启用自启，当前不启动")
-	disable := &cobra.Command{Use: "disable", Short: "停止 daemon 并关闭自启", Args: cobra.NoArgs, RunE: run(daemonAutostartDisable)}
-	status := &cobra.Command{Use: "status", Short: "显示自启期望与系统服务状态", Args: cobra.NoArgs, RunE: run(daemonAutostartStatus)}
-	migrate := &cobra.Command{Use: "migrate", Short: "迁移旧版本的 daemon 自启状态", Hidden: true, Args: cobra.NoArgs, RunE: run(daemonAutostartMigrate)}
-	migrate.Flags().Bool("repair-permissions", false, "Windows：旧任务拒绝访问时请求授权修复任务权限")
+	c := &cobra.Command{Use: "autostart", Short: "Manage startup at login"}
+	enable := &cobra.Command{Use: "enable", Short: "Enable autostart and start the daemon now", Args: cobra.NoArgs, RunE: run(daemonAutostartEnable)}
+	enable.Flags().Bool("boot", false, "Linux: enable user linger to start at boot without logging in")
+	enable.Flags().Bool("no-start", false, "Enable autostart without starting now")
+	disable := &cobra.Command{Use: "disable", Short: "Stop the daemon and disable autostart", Args: cobra.NoArgs, RunE: run(daemonAutostartDisable)}
+	status := &cobra.Command{Use: "status", Short: "Show desired autostart configuration and actual service status", Args: cobra.NoArgs, RunE: run(daemonAutostartStatus)}
+	migrate := &cobra.Command{Use: "migrate", Short: "Migrate legacy daemon autostart settings", Hidden: true, Args: cobra.NoArgs, RunE: run(daemonAutostartMigrate)}
+	migrate.Flags().Bool("repair-permissions", false, "Windows: request permission to repair a legacy task if access is denied")
 	addTaskRepairCommand(c)
 	c.AddCommand(enable, disable, status, migrate)
 	return c
@@ -40,8 +40,8 @@ func autostartError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return errs.New(errs.CodeAutostartUnavailable, "无法配置 daemon 自启："+err.Error()).
-		WithHint("检查用户级服务管理器后重试；也可用 `yoooclaw daemon start` 手动运行")
+	return errs.New(errs.CodeAutostartUnavailable, "Cannot configure daemon autostart: "+err.Error()).
+		WithHint("Check the user service manager and retry, or run yoooclaw daemon start manually")
 }
 
 func autostartManager() autostart.Manager { return autostart.Current(paths.RootDir()) }
@@ -136,13 +136,13 @@ func daemonAutostartMigrate(ctx *clictx.Context, cmd *cobra.Command, _ []string)
 		return nil, err
 	}
 	if desired == autostart.DesiredDisabled {
-		return map[string]any{"ok": true, "migrated": false, "desired": desired, "reason": "用户已明确关闭自启"}, nil
+		return map[string]any{"ok": true, "migrated": false, "desired": desired, "reason": "Autostart explicitly disabled by user"}, nil
 	}
 	if ctx.Profile != persistentActiveProfile() {
-		return map[string]any{"ok": true, "migrated": false, "desired": desiredOrUnknown(desired), "reason": "只迁移 active profile"}, nil
+		return map[string]any{"ok": true, "migrated": false, "desired": desiredOrUnknown(desired), "reason": "Only the active profile is migrated"}, nil
 	}
 	if !config.Exists(ctx.Paths) {
-		return map[string]any{"ok": true, "migrated": false, "desired": desiredOrUnknown(desired), "reason": "active profile 尚未初始化"}, nil
+		return map[string]any{"ok": true, "migrated": false, "desired": desiredOrUnknown(desired), "reason": "Active profile is not initialized"}, nil
 	}
 	// A running daemon already proves that the active standalone owner is
 	// valid. Probing the account Relay lock in that state would mistake the
@@ -184,8 +184,8 @@ func desiredOrUnknown(desired string) string {
 
 func daemonAutostartEnable(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	if ctx.Profile != persistentActiveProfile() {
-		return nil, errs.New(errs.CodeInvalidArgument, "自启服务只运行 active profile `"+persistentActiveProfile()+"`").
-			WithHint("先运行 `yoooclaw profile use " + ctx.Profile + "`")
+		return nil, errs.New(errs.CodeInvalidArgument, "The autostart service runs only the active profile `"+persistentActiveProfile()+"`").
+			WithHint("First run `yoooclaw profile use " + ctx.Profile + "`")
 	}
 	if _, err := config.Require(ctx.Paths); err != nil {
 		return nil, err
@@ -247,12 +247,12 @@ func recoverDaemonAfterAutostartFailure(ctx *clictx.Context, start bool, cause e
 	}
 	if _, err := daemon.Spawn(ctx, daemon.StartOpts{}); err != nil {
 		return errs.New(errs.CodeAutostartUnavailable,
-			"无法配置 daemon 自启："+cause.Error()+"；恢复 standalone daemon 也失败："+err.Error()).
-			WithHint("检查 `yoooclaw daemon logs` 后运行 `yoooclaw daemon start`")
+			"Cannot configure daemon autostart: "+cause.Error()+". Restoring the standalone daemon also failed: "+err.Error()).
+			WithHint("Check yoooclaw daemon logs, then run yoooclaw daemon start")
 	}
 	return errs.New(errs.CodeAutostartUnavailable,
-		"无法配置 daemon 自启："+cause.Error()+"；已恢复当前 standalone daemon，但尚未配置登录自启").
-		WithHint("当前连接可继续使用；退出受限 Agent 后重试 `yoooclaw daemon autostart enable`")
+		"Cannot configure daemon autostart: "+cause.Error()+". Standalone daemon restored. Login startup is still unconfigured").
+		WithHint("The current connection remains available. Retry yoooclaw daemon autostart enable outside the restricted agent")
 }
 
 func daemonAutostartDisable(_ *clictx.Context, _ *cobra.Command, _ []string) (any, error) {
@@ -333,8 +333,8 @@ func waitForManagedDaemon(ctx *clictx.Context) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	logDaemonObservation(ctx, "service.ready_timeout", daemon.State(ctx.Paths))
-	return errs.New(errs.CodeDaemonNotRunning, "系统服务已启动，但 daemon 未在 "+managedDaemonReadyTimeout.String()+" 内就绪").
-		WithHint("查看 `yoooclaw daemon logs` 和 `yoooclaw daemon logs --supervisor`")
+	return errs.New(errs.CodeDaemonNotRunning, "Service started, but daemon was not ready within "+managedDaemonReadyTimeout.String()+" of startup").
+		WithHint("Check yoooclaw daemon logs and yoooclaw daemon logs --supervisor")
 }
 
 func stopManagedDaemon(ctx *clictx.Context, opts daemon.StopOpts) (any, error) {
@@ -428,7 +428,7 @@ func daemonRunService(ctx *clictx.Context, cmd *cobra.Command, _ []string) (resu
 	diagnostics.Write(paths.RootDir(), "info", "service.entry", map[string]any{"root": paths.RootDir(), "profile": ctx.Profile, "configPath": ctx.Paths.Config, "lockPath": ctx.Paths.DaemonLock, "daemonLog": ctx.Paths.DaemonLog, "executable": exe, "version": version.Version, "parentPID": os.Getppid(), "uid": os.Getuid(), "invocationID": os.Getenv("INVOCATION_ID"), "runtimeDir": os.Getenv("XDG_RUNTIME_DIR"), "sessionBusPresent": os.Getenv("DBUS_SESSION_BUS_ADDRESS") != ""})
 	if !config.Exists(ctx.Paths) {
 		diagnostics.Write(paths.RootDir(), "warn", "service.skipped", map[string]any{"reason": "config_missing", "configPath": ctx.Paths.Config})
-		return map[string]any{"ok": true, "running": false, "skipped": "active profile 尚未初始化", "profile": ctx.Profile}, nil
+		return map[string]any{"ok": true, "running": false, "skipped": "Active profile is not initialized", "profile": ctx.Profile}, nil
 	}
 	err = daemon.RunForeground(ctx, daemon.StartOpts{})
 	if err == nil {
@@ -465,8 +465,8 @@ func managedOverrides(cmd *cobra.Command) bool {
 func rejectManagedOverrides(cmd *cobra.Command) error {
 	managed, _ := serviceManaged()
 	if managed && managedOverrides(cmd) {
-		return errs.New(errs.CodeInvalidArgument, "自启托管模式不接受临时 daemon 启动参数").
-			WithHint("用 `yoooclaw config set daemon.<key> <value>` 持久化配置，或先关闭 autostart")
+		return errs.New(errs.CodeInvalidArgument, "Temporary startup arguments are unavailable under managed autostart").
+			WithHint("Save settings with yoooclaw config set daemon.<key> <value> or disable autostart first")
 	}
 	return nil
 }

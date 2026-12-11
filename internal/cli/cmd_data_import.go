@@ -24,7 +24,7 @@ func dataImportRPC(ctx *clictx.Context, method, path string, body any) (any, err
 	return daemon.CheckedResponse(status, result)
 }
 func addDataImportCommands(root *cobra.Command) {
-	c := &cobra.Command{Use: "import", Short: "从已上传的 OSS 对象异步导入（需要大小和 SHA-256）", Args: cobra.NoArgs, RunE: run(func(ctx *clictx.Context, c *cobra.Command, _ []string) (any, error) {
+	c := &cobra.Command{Use: "import", Short: "Import an uploaded OSS object asynchronously (requires size and SHA-256)", Args: cobra.NoArgs, RunE: run(func(ctx *clictx.Context, c *cobra.Command, _ []string) (any, error) {
 		size, _ := c.Flags().GetInt64("size")
 		tags, _ := c.Flags().GetStringArray("tag")
 		meta := flagStr(c, "meta")
@@ -52,17 +52,17 @@ func addDataImportCommands(root *cobra.Command) {
 	for _, k := range []string{"url", "oss-task-id", "sha256", "name", "title", "mime", "note", "meta", "idempotency-key"} {
 		c.Flags().String(k, "", k)
 	}
-	c.Flags().String("source", "cli", "来源")
-	c.Flags().StringArray("tag", nil, "标签，可重复")
-	c.Flags().Int64("size", 0, "原始字节数（必填）")
+	c.Flags().String("source", "cli", "Source")
+	c.Flags().StringArray("tag", nil, "Tag (repeatable)")
+	c.Flags().Int64("size", 0, "Original size in bytes (required)")
 	root.AddCommand(c)
-	status := &cobra.Command{Use: "import-status <task-id>", Short: "查询持久化导入状态", Args: cobra.ExactArgs(1), RunE: run(func(ctx *clictx.Context, c *cobra.Command, a []string) (any, error) {
+	status := &cobra.Command{Use: "import-status <task-id>", Short: "Query persisted import status", Args: cobra.ExactArgs(1), RunE: run(func(ctx *clictx.Context, c *cobra.Command, a []string) (any, error) {
 		return dataImportRPC(ctx, "GET", "/data/imports/"+url.PathEscape(a[0]), nil)
 	})}
 	root.AddCommand(status)
-	retry := &cobra.Command{Use: "import-retry <task-id>", Short: "重试失败的导入，可替换过期签名 URL", Args: cobra.ExactArgs(1), RunE: run(func(ctx *clictx.Context, c *cobra.Command, a []string) (any, error) {
+	retry := &cobra.Command{Use: "import-retry <task-id>", Short: "Retry a failed import and optionally replace an expired signed URL", Args: cobra.ExactArgs(1), RunE: run(func(ctx *clictx.Context, c *cobra.Command, a []string) (any, error) {
 		return dataImportRPC(ctx, "POST", "/data/imports/"+url.PathEscape(a[0])+"/retry", map[string]string{"url": flagStr(c, "url")})
 	})}
-	retry.Flags().String("url", "", "新的 OSS 签名 URL（可选）")
+	retry.Flags().String("url", "", "New signed OSS URL (optional)")
 	root.AddCommand(retry)
 }

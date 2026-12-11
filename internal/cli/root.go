@@ -13,7 +13,7 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "yoooclaw",
 		Short:         "yoooclaw CLI",
-		Long:          "yoooclaw —— 独立守护进程 + CLI：接收手机通知、Relay 隧道、灯效规则评估（Agent-Native）。",
+		Long:          "YoooClaw CLI and standalone daemon for mobile notifications, Relay tunnels, and lighting rules.",
 		Version:       version.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -21,13 +21,14 @@ func newRootCmd() *cobra.Command {
 	root.SetVersionTemplate("{{.Version}}\n")
 
 	// 全局 flags（对所有命令生效）。
-	root.PersistentFlags().String("profile", "", "切换 profile（默认 default）")
-	root.PersistentFlags().String("format", "", "输出格式：json|pretty|table|ndjson（TTY 默认 pretty，管道默认 json）")
-	root.PersistentFlags().Bool("quiet", false, "抑制进度日志，只输出最终结果")
-	root.PersistentFlags().Bool("no-color", false, "关闭终端颜色")
+	root.PersistentFlags().String("profile", "", "Select a profile (defaults to default)")
+	root.PersistentFlags().String("format", "", "Output format: json|pretty|table|ndjson (pretty on a TTY, json in a pipe)")
+	root.PersistentFlags().Bool("quiet", false, "Suppress progress logs and print only the result")
+	root.PersistentFlags().Bool("no-color", false, "Disable terminal colors")
 
 	root.AddCommand(
 		newConfigCmd(),
+		newLocaleCmd(),
 		newEnvCmd(),
 		newProfileCmd(),
 		newAuthCmd(),

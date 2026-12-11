@@ -9,46 +9,46 @@ import (
 )
 
 func newSyncCmd() *cobra.Command {
-	c := &cobra.Command{Use: "sync", Short: "将同步数据分批交给记忆系统；默认来源为通知 🟢"}
+	c := &cobra.Command{Use: "sync", Short: "Deliver synced data to memory in batches (defaults to notifications) 🟢"}
 
 	scan := &cobra.Command{
-		Use: "scan", Short: "扫描所选来源的待处理数据，默认本地当天；提醒事项默认全部当前增量",
+		Use: "scan", Short: "Scan pending data for the source (defaults to today locally; reminders include all current changes)",
 		Args: cobra.NoArgs, RunE: run(syncScan),
 	}
 	addScopeFlags(scan)
 
 	next := &cobra.Command{
-		Use: "next", Short: "返回所选来源的下一批数据与确认参数；通知用下标，其他来源用 token",
+		Use: "next", Short: "Return the next batch and acknowledgment parameters (index for notifications, token otherwise)",
 		Args: cobra.NoArgs, RunE: run(syncNext),
 	}
 	addScopeFlags(next)
 
 	fetch := &cobra.Command{
-		Use: "fetch", Short: "获取指定日期未处理通知详情",
+		Use: "fetch", Short: "Get pending notifications for a date",
 		Args: cobra.NoArgs, RunE: run(syncFetch),
 	}
-	fetch.Flags().String("date", "", "通知日期（YYYY-MM-DD）")
-	fetch.Flags().String("max-end-index", "", "本次快照允许读取的最大 endIndex")
+	fetch.Flags().String("date", "", "Notification date (YYYY-MM-DD)")
+	fetch.Flags().String("max-end-index", "", "Maximum endIndex for this snapshot")
 
 	commit := &cobra.Command{
-		Use: "commit", Short: "标记指定日期当前批次处理完成",
+		Use: "commit", Short: "Acknowledge the current batch for a date",
 		Args: cobra.NoArgs, RunE: run(syncCommit),
 	}
-	commit.Flags().String("date", "", "通知日期（YYYY-MM-DD）")
-	commit.Flags().String("end-index", "", "本批次 fetch 返回的 endIndex")
+	commit.Flags().String("date", "", "Notification date (YYYY-MM-DD)")
+	commit.Flags().String("end-index", "", "endIndex returned by fetch for this batch")
 
 	c.PersistentFlags().String("source", "notifications", "notifications|calendars|locations|health-data|web-pages|reminders")
-	commit.Flags().String("token", "", "next 返回的精确快照批次 token（非通知来源）")
+	commit.Flags().String("token", "", "Exact batch token from next (sources other than notifications)")
 	c.AddCommand(scan, next, fetch, commit)
 	return c
 }
 
 // addScopeFlags 给 scan / next 挂上统一的日期范围筛选 flags。
 func addScopeFlags(c *cobra.Command) {
-	c.Flags().Bool("all", false, "处理所有日期的未确认数据与内容修订")
-	c.Flags().String("date", "", "只处理指定日期 YYYY-MM-DD")
-	c.Flags().String("from-date", "", "只处理该日期及之后的数据 YYYY-MM-DD")
-	c.Flags().String("to-date", "", "只处理该日期及之前的数据 YYYY-MM-DD")
+	c.Flags().Bool("all", false, "Process unacknowledged data and revisions for all dates")
+	c.Flags().String("date", "", "Process only this date (YYYY-MM-DD)")
+	c.Flags().String("from-date", "", "Process dates on or after YYYY-MM-DD")
+	c.Flags().String("to-date", "", "Process dates on or before YYYY-MM-DD")
 }
 
 // resolveScope defaults date-based sources to today and reminders to current revisions.
@@ -100,7 +100,7 @@ func syncFetch(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error)
 	}
 	date := flagStr(cmd, "date")
 	if date == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "--date 必填（YYYY-MM-DD）")
+		return nil, errs.New(errs.CodeInvalidArgument, "--date is required (YYYY-MM-DD)")
 	}
 	return notif.FetchSync(ctx.Paths.Notifications, date, flagStr(cmd, "max-end-index"))
 }
@@ -117,7 +117,7 @@ func syncCommit(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error
 	}
 	date := flagStr(cmd, "date")
 	if date == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "--date 必填（YYYY-MM-DD）")
+		return nil, errs.New(errs.CodeInvalidArgument, "--date is required (YYYY-MM-DD)")
 	}
 	return notif.CommitSync(ctx.Paths.Notifications, date, flagStr(cmd, "end-index"))
 }

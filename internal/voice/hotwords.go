@@ -41,10 +41,10 @@ func (c HotwordClient) List(ctx context.Context, limit int, cursor int64) (Hotwo
 	defer resp.Body.Close()
 	var page HotwordPage
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&page); err != nil {
-		return HotwordPage{}, errs.Newf(errs.CodeNetworkError, "热词列表 JSON 解码失败（%v）", err)
+		return HotwordPage{}, errs.Newf(errs.CodeNetworkError, "Cannot decode hotword list JSON (%v)", err)
 	}
 	if page.Items == nil {
-		return HotwordPage{}, errs.New(errs.CodeNetworkError, "热词列表响应格式异常，缺少有效的 items 数组")
+		return HotwordPage{}, errs.New(errs.CodeNetworkError, "Invalid hotword list response: expected an items array")
 	}
 	return page, nil
 }
@@ -62,23 +62,23 @@ func (c HotwordClient) Mutate(ctx context.Context, action, text string) *errs.Er
 	if requestErr != nil {
 		switch requestErr.Code {
 		case errs.CodeAlreadyExists:
-			requestErr.WithHint("请用 yoooclaw voice hotwords list 核对已有词的原文和首尾空格，再处理冲突词条。")
+			requestErr.WithHint("Check the spelling and surrounding spaces with yoooclaw voice hotwords list before resolving the conflict.")
 		case errs.CodeInvalidArgument:
-			requestErr.WithHint("请按服务端返回的原因核对词文本或词库容量，再重试该词。")
+			requestErr.WithHint("Check the term and dictionary capacity against the service error before retrying this term.")
 		case errs.CodeCredentialMissing:
-			requestErr.WithHint("用 yoooclaw auth set-api-key - 配置当前测试或生产环境的默认 Key，再重试。")
+			requestErr.WithHint("Set the default key for the current test or production environment with yoooclaw auth set-api-key - and retry.")
 		case errs.CodeConfigInvalid:
-			requestErr.WithHint("请用 yoooclaw env show 核对服务地址，修正配置后重试。")
+			requestErr.WithHint("Check the service address with yoooclaw env show, correct the configuration and retry.")
 		case errs.CodeNetworkError:
 			switch requestErr.Details["http_status"] {
 			case http.StatusBadRequest:
-				requestErr.WithHint("请按服务端返回的原因核对请求参数，再重试。")
+				requestErr.WithHint("Check the request parameters against the service error and retry.")
 			case http.StatusNotFound:
-				requestErr.WithHint("请用 yoooclaw env show 核对服务地址，并确认该环境已配置热词接口路由。")
+				requestErr.WithHint("Check the service address with yoooclaw env show and verify the hotword endpoint is configured.")
 			case http.StatusTooManyRequests:
-				requestErr.WithHint("热词请求受到限流，请稍后重试。")
+				requestErr.WithHint("The service is rate limiting hotword requests. Retry later.")
 			default:
-				requestErr.WithHint("请在服务恢复后先用 yoooclaw voice hotwords list 核对该词是否已生效，再决定是否重试。")
+				requestErr.WithHint("After recovery, check whether the term took effect with yoooclaw voice hotwords list before retrying.")
 			}
 		}
 		return requestErr
@@ -90,11 +90,11 @@ func (c HotwordClient) Mutate(ctx context.Context, action, text string) *errs.Er
 func (c HotwordClient) request(ctx context.Context, method, query string, body io.Reader, want int) (*http.Response, *errs.Error) {
 	key := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c.APIKey), "Bearer "))
 	if key == "" {
-		return nil, errs.New(errs.CodeCredentialMissing, "请先用 yoooclaw auth set-api-key - 配置默认 API Key")
+		return nil, errs.New(errs.CodeCredentialMissing, "Configure the default API key with yoooclaw auth set-api-key -")
 	}
 	req, err := http.NewRequestWithContext(ctx, method, "https://"+c.Host+"/unauth/janus/asr/v1/words"+query, body)
 	if err != nil {
-		return nil, errs.New(errs.CodeConfigInvalid, "热词服务地址无效，请检查 yoooclaw env show")
+		return nil, errs.New(errs.CodeConfigInvalid, "Invalid hotword service address. Check yoooclaw env show")
 	}
 	req.Header.Set("X-Api-Key-Id", key)
 	if body != nil {
@@ -105,7 +105,7 @@ func (c HotwordClient) request(ctx context.Context, method, query string, body i
 	}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errs.New(errs.CodeNetworkError, "未收到热词服务响应，请检查网络。写入结果可用 list 核对")
+		return nil, errs.New(errs.CodeNetworkError, "No response from hotword service. Check connectivity and verify writes using list")
 	}
 	if resp.StatusCode == want {
 		return resp, nil
@@ -123,13 +123,13 @@ func (c HotwordClient) request(ctx context.Context, method, query string, body i
 	var envelope struct {
 		Detail string `json:"detail"`
 	}
-	message := fmt.Sprintf("热词服务返回 HTTP %d", resp.StatusCode)
+	message := fmt.Sprintf("Hotword service returned HTTP %d", resp.StatusCode)
 	if json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&envelope) == nil && envelope.Detail != "" {
-		message += "：" + strings.ReplaceAll(envelope.Detail, key, "[redacted]")
+		message += ": " + strings.ReplaceAll(envelope.Detail, key, "[redacted]")
 	}
 	failure := errs.New(code, message, map[string]any{"http_status": resp.StatusCode})
 	if code == errs.CodeUnauthorized {
-		failure.WithHint("用 yoooclaw env show 查看环境，用 yoooclaw auth status 核对默认 Key")
+		failure.WithHint("Check the environment with yoooclaw env show and the default key with yoooclaw auth status")
 	}
 	return nil, failure
 }

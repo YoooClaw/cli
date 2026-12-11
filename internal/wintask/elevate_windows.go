@@ -15,7 +15,7 @@ var messageBox = windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW")
 var shellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
 
 func message(body string, flags uintptr) uintptr {
-	r, _, _ := messageBox.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(body))), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("YoooClaw 连接修复"))), flags)
+	r, _, _ := messageBox.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(body))), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("YoooClaw connection repair"))), flags)
 	return r
 }
 
@@ -41,10 +41,10 @@ func Elevate(exe string, args ...string) error {
 	ok, _, err := shellExecuteEx.Call(uintptr(unsafe.Pointer(&info)))
 	runtime.KeepAlive(info)
 	if ok == 0 {
-		return fmt.Errorf("管理员授权未完成：%w", err)
+		return fmt.Errorf("Administrator authorization incomplete: %w", err)
 	}
 	if info.Process == 0 {
-		return fmt.Errorf("未获得修复进程句柄")
+		return fmt.Errorf("No repair process handle returned")
 	}
 	defer windows.CloseHandle(info.Process)
 	if _, err = windows.WaitForSingleObject(info.Process, windows.INFINITE); err != nil {
@@ -55,7 +55,7 @@ func Elevate(exe string, args ...string) error {
 		return err
 	}
 	if code != 0 {
-		return fmt.Errorf("管理员修复阶段失败（%d），请查看该阶段提示；没有自动重试", code)
+		return fmt.Errorf("Elevated repair stage failed (%d). Review its message before retrying", code)
 	}
 	return nil
 }

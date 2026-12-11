@@ -21,7 +21,7 @@ func ParseBoundary(raw, flagName string) (*time.Time, error) {
 	}
 	return nil, errs.Newf(
 		errs.CodeInvalidArgument,
-		"%s 必须是带时区的 ISO 8601 时间或 YYYY-MM-DD（收到 %q）",
+		"%s must be an ISO 8601 timestamp with offset or YYYY-MM-DD (got %q)",
 		flagName,
 		raw,
 	)

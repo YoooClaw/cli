@@ -26,25 +26,25 @@ func BeginOfficial(id Identity, target string) (Attempt, error) {
 }
 func OfficialEvent(a Attempt, stage, result string) error {
 	if !a.Official {
-		return fail("INVALID_ATTEMPT", "不是官方安装器上报上下文")
+		return fail("INVALID_ATTEMPT", "Expected an official installer reporting context")
 	}
 	if _, err := a.Identity.Key(); err != nil {
 		return err
 	}
 	allowed := map[string]bool{"download": true, "verify": true, "apply": true, "restart": true, "activate": true}
 	if !allowed[stage] || (result != "started" && result != "succeeded" && result != "failed" && result != "skipped") {
-		return fail("INVALID_EVENT", "无效的安装事件")
+		return fail("INVALID_EVENT", "Invalid installation event")
 	}
 	var eventErr error
 	if result == "failed" {
-		eventErr = fail("INSTALLER_FAILED", "官方安装器在 "+stage+" 阶段失败，请查看本地安装输出")
+		eventErr = fail("INSTALLER_FAILED", "Official installer failed during "+stage+". See local installation output")
 	}
 	Record(a, stage, result, eventErr)
 	if stage == "apply" && result == "succeeded" {
 		var installation Installation
 		ok, err := fsutil.ReadJSON(markerPath(a.Identity.Root), &installation)
 		if err != nil || !ok {
-			return fail("INSTALLATION_NOT_OWNED", "安装器未登记目标位置")
+			return fail("INSTALLATION_NOT_OWNED", "Installer did not register the target location")
 		}
 		exe, err := filepath.EvalSymlinks(installation.Executable)
 		if err != nil {

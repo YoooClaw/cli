@@ -38,7 +38,7 @@ func TestLogRecordingWriteFailureIncludesRequestContext(t *testing.T) {
 	}
 	line := string(raw)
 	for _, want := range []string{
-		"[recording-result] 写入失败",
+		"[recording-result] write failed",
 		"recordingId=rec-123",
 		"relay=relay-256",
 		"error=write failed",

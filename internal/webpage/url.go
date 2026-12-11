@@ -30,20 +30,20 @@ var trackingParams = map[string]bool{
 func NormalizeURL(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return "", fmt.Errorf("url 不能为空")
+		return "", fmt.Errorf("url cannot be empty")
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		return "", fmt.Errorf("url 无法解析：%w", err)
+		return "", fmt.Errorf("Cannot parse url: %w", err)
 	}
 
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "http" && scheme != "https" {
-		return "", fmt.Errorf("只接受 http/https，收到 %q", u.Scheme)
+		return "", fmt.Errorf("Expected http/https, got %q", u.Scheme)
 	}
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
-		return "", fmt.Errorf("url 缺少 host")
+		return "", fmt.Errorf("url missing host")
 	}
 
 	var b strings.Builder

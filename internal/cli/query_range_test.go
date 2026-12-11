@@ -119,3 +119,61 @@ func TestImageAndCalendarListsUseRollingBoundaries(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestNotificationCalendarDaysAndEquivalentOffsets(t *testing.T) {
+	oldZone, oldNow := time.Local, contextQueryNow
+	t.Cleanup(func() { time.Local, contextQueryNow = oldZone, oldNow })
+	for _, tc := range []struct{ zone, date string }{
+		{"America/New_York", "2026-03-08"},
+		{"America/New_York", "2026-11-01"},
+		{"Asia/Shanghai", "2026-11-01"},
+	} {
+		t.Run(tc.zone+"/"+tc.date, func(t *testing.T) {
+			zone, err := time.LoadLocation(tc.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			time.Local = zone
+			start, err := time.ParseInLocation(time.DateOnly, tc.date, zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			end := start.AddDate(0, 0, 1)
+			contextQueryNow = func() time.Time { return start.Add(12 * time.Hour) }
+			dir := paths.ForRoot(sandbox(t), "default").Notifications
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			days := map[string][]notif.StoredNotification{}
+			for _, at := range []time.Time{start.Add(-time.Millisecond), start, end.Add(-time.Millisecond), end} {
+				day := at.Format(time.DateOnly)
+				days[day] = append(days[day], notif.StoredNotification{Timestamp: at.UTC().Format(time.RFC3339Nano)})
+			}
+			for day, items := range days {
+				b, err := json.Marshal(items)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, day+".json"), b, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, code := execCLI(t, "notification", "+today")
+			var today []notif.StoredNotification
+			if err := json.Unmarshal([]byte(out), &today); err != nil || code != 0 || len(today) != 2 ||
+				today[0].Timestamp != end.Add(-time.Millisecond).UTC().Format(time.RFC3339Nano) || today[1].Timestamp != start.UTC().Format(time.RFC3339Nano) {
+				t.Fatal(out)
+			}
+			// A narrow UTC interval can fall on an adjacent date in local storage.
+			for _, at := range []time.Time{start, end.Add(-time.Millisecond)} {
+				for _, z := range []*time.Location{zone, time.UTC} {
+					bound := at.In(z).Format(time.RFC3339Nano)
+					out, code := execCLI(t, "notification", "summary", "--from", bound, "--to", bound)
+					if code != 0 || decode(t, out)["total"] != 1.0 {
+						t.Fatal(out)
+					}
+				}
+			}
+		})
+	}
+}

@@ -107,7 +107,7 @@ class SaveResultsTests(unittest.TestCase):
             self.assertEqual([p.name for p in Path(folder).iterdir() if p.name.startswith('.download-')], [])
         lines = result['reply_markdown'].splitlines()
         self.assertEqual(len(lines), 3)
-        self.assertEqual(lines[0], f'[日落 海边 小猫图片 1（点击下载）]({urls[0]})')
+        self.assertEqual(lines[0], f'[日落 海边 小猫 image 1 (download)]({urls[0]})')
         # hook 取到的真实链接与交付文本逐字一致
         self.assertEqual(run_hook([tool_result(json.dumps({'images': urls}))], result['reply_markdown'])[0], 0)
 

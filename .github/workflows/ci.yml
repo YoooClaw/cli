@@ -17,6 +17,24 @@ concurrency:
   cancel-in-progress: ${{ !inputs.verify_oss_upload }}
 
 jobs:
+  localization:
+    if: inputs.verify_oss_upload != true
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: go build -o yc-smoke.exe ./cmd/yc
+      - run: python scripts/test_cli_localization.py yc-smoke.exe
+      - run: go test ./internal/cli -run TestNotificationCalendarDaysAndEquivalentOffsets
+
   verify-oss-upload:
     if: inputs.verify_oss_upload == true
     runs-on: ubuntu-latest
@@ -134,7 +152,7 @@ jobs:
         shell: powershell
         env:
           # PowerShell 5.1 reads the runner's BOM-less step script in the ANSI code page.
-          EXPECTED_MIGRATION_REASON: 用户已明确关闭自启
+          EXPECTED_MIGRATION_REASON: Autostart explicitly disabled by user
         run: |
           $ErrorActionPreference = 'Stop'
           $version = '0.0.0-alpha.1'
@@ -308,7 +326,7 @@ jobs:
   # 仓库公开、Actions 日志公开：测试桶名、域名、地域与 AK 全部放在 GitHub
   # Environment `test` 的 secrets 里（日志自动打码），workflow 里不写任何测试环境值。
   deploy-test:
-    needs: [verify, windows-installer]
+    needs: [verify, windows-installer, localization]
     # release.sh 的 bump 提交（"cli-<版本>"）只改版本号，紧随其后的 tag 会走生产
     # 发布，这里跳过，避免同一份代码再发一遍测试环境。
     if: >-

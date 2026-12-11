@@ -120,7 +120,7 @@ func DownloadFile(rawURL, destPath string, logger Logger, opts DownloadOptions) 
 	}
 	forcedRefresh := false
 	for attempt := 1; attempt <= retries; attempt++ {
-		logger.Info(fmt.Sprintf("[downloader] 开始下载 %s (attempt %d/%d)", filepath.Base(destPath), attempt, retries))
+		logger.Info(fmt.Sprintf("[downloader] downloading %s (attempt %d/%d)", filepath.Base(destPath), attempt, retries))
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		transport := &downloadClient{client: client, header: opts.HeaderTimeout, idle: opts.IdleTimeout}
 		if linkState != nil {
@@ -133,7 +133,7 @@ func DownloadFile(rawURL, destPath string, logger Logger, opts DownloadOptions) 
 		}
 		err = ossdownload.Download(ctx, httpClient, rawURL, "audio", staged, checkpoint, maxAudioBytes, true)
 		if errors.Is(err, ossdownload.ErrNoRange) {
-			logger.Info("[downloader] 源站不支持可靠分段下载，转为单流下载")
+			logger.Info("[downloader] source does not support reliable ranged downloads; using a single stream")
 			var req *http.Request
 			req, err = http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 			if err == nil {
@@ -158,23 +158,23 @@ func DownloadFile(rawURL, destPath string, logger Logger, opts DownloadOptions) 
 			if e != nil {
 				return DownloadResult{Error: e.Error(), ErrorCode: storageErrorCode(e)}
 			}
-			logger.Info(fmt.Sprintf("[downloader] 下载完成 %s (%d bytes, %s)", filepath.Base(destPath), info.Size(), time.Since(start)))
+			logger.Info(fmt.Sprintf("[downloader] downloaded %s (%d bytes, %s)", filepath.Base(destPath), info.Size(), time.Since(start)))
 			return DownloadResult{OK: true, SizeBytes: info.Size(), Elapsed: time.Since(start)}
 		}
 		lastErr = err
-		logger.Warn(fmt.Sprintf("[downloader] 下载失败 (attempt %d/%d): %s", attempt, retries, safeDownloadError(err)))
+		logger.Warn(fmt.Sprintf("[downloader] download failed (attempt %d/%d): %s", attempt, retries, safeDownloadError(err)))
 		if downloadStatus(err) == 403 && !forcedRefresh && linkState != nil && linkState.CanRefresh() && parent.Err() == nil {
 			forcedRefresh = true
-			logger.Info("[downloader] HTTP 403，开始刷新签名链接（本轮最多一次）")
+			logger.Info("[downloader] HTTP 403; refreshing signed URL once for this attempt")
 			refreshCtx, done := context.WithTimeout(parent, downloadLinkRefreshTimeout)
 			_, e := linkState.ForceRefresh(refreshCtx)
 			done()
 			if e != nil {
 				lastErr = e
-				logger.Warn("[downloader] 签名链接刷新失败: " + safeDownloadError(e))
+				logger.Warn("[downloader] signed URL refresh failed: " + safeDownloadError(e))
 				break
 			}
-			logger.Info("[downloader] 签名链接已刷新，继续下载")
+			logger.Info("[downloader] signed URL refreshed; resuming download")
 			// The refresh retry is available even when the attempt budget was exhausted.
 			if attempt == retries {
 				retries++
@@ -346,7 +346,7 @@ func writeDownloadResponse(resp *http.Response, destPath string) error {
 		return fmt.Errorf("invalid audio response")
 	}
 	if resp.Body == nil {
-		return fmt.Errorf("响应体为空")
+		return fmt.Errorf("Response body is empty")
 	}
 	dir := filepath.Dir(destPath)
 	if err := fsutil.EnsureDir(dir, fsutil.DirMode); err != nil {

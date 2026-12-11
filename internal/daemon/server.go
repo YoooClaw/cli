@@ -84,7 +84,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 		}
 	}()
 	if State(ctx.Paths).Running {
-		return errs.New(errs.CodeDaemonAlreadyRunning, "daemon 已在运行")
+		return errs.New(errs.CodeDaemonAlreadyRunning, "Daemon already running")
 	}
 	cfg, err := config.Load(ctx.Paths)
 	if err != nil {
@@ -104,8 +104,8 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 
 	loopback := bind == "127.0.0.1" || bind == "::1" || bind == "localhost"
 	if !loopback && token == "" {
-		return errs.New(errs.CodeUnauthorized, "绑定 "+bind+" 需要先设置 gateway token").
-			WithHint("运行 yoooclaw auth token-rotate 或改回 127.0.0.1")
+		return errs.New(errs.CodeUnauthorized, "Binding to "+bind+" requires a gateway token").
+			WithHint("Run yoooclaw auth token-rotate or bind to 127.0.0.1")
 	}
 
 	_ = fsutil.EnsureDir(ctx.Paths.Dir, fsutil.DirMode)
@@ -115,7 +115,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 	// 按未持有处理，退回原有 lock 文件语义，不把 daemon 卡死。
 	releaseSingleton, lockErr := acquireProcessLock(filepath.Join(ctx.Paths.Dir, daemonSingletonName))
 	if errors.Is(lockErr, errProcessLockHeld) {
-		return errs.New(errs.CodeDaemonAlreadyRunning, "另一个 daemon 进程持有单例锁，拒绝重复启动")
+		return errs.New(errs.CodeDaemonAlreadyRunning, "Another daemon holds the singleton lock")
 	}
 	if releaseSingleton != nil {
 		defer releaseSingleton()
@@ -132,8 +132,8 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 	// proxied start without an api-key wrote the lock and then exited, leaving
 	// callers (especially after WSL restarts) talking to a dead or reused PID.
 	if mode == config.IngressProxied && len(credentialSet.Entries) == 0 {
-		return errs.New(errs.CodeUnauthorized, "proxied 模式需要至少一个 api-key 供宿主推送鉴权").
-			WithHint("先设置 api-key，或改用 --ingress=standalone")
+		return errs.New(errs.CodeUnauthorized, "Proxied mode requires at least one API key for host authentication").
+			WithHint("Configure an API key or use --ingress=standalone")
 	}
 	// standalone daemon 与 hermes 插件的存储写者锁互斥（daemonless plugin
 	// mode）；proxied 模式豁免——那是插件自己托管的 daemon。
@@ -242,17 +242,17 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 	selfPID := os.Getpid()
 	defer RemoveLockIfOwnedBy(ctx.Paths, selfPID)
 	diagnostics.Write(root, "info", "daemon.ready", map[string]any{"profile": ctx.Profile, "bind": bind, "port": actualPort, "lockPath": ctx.Paths.DaemonLock, "version": version.Version})
-	logger.Info(fmt.Sprintf("yoooclaw daemon 启动：%s:%d（profile=%s, pid=%d）", bind, actualPort, ctx.Profile, os.Getpid()))
+	logger.Info(fmt.Sprintf("Daemon listening on %s:%d (profile=%s, pid=%d)", bind, actualPort, ctx.Profile, os.Getpid()))
 	switch mode {
 	case config.IngressProxied:
 		// 宿主代理到手机的连接：daemon 不连隧道，只暴露 ingest API。
-		logger.Info("ingress=proxied：Relay 隧道关闭，等待宿主推送 ingest")
+		logger.Info("ingress=proxied: Relay disabled; waiting for host ingestion")
 	case config.IngressDirect:
-		logger.Info("ingress=direct：Relay 隧道关闭，仅接受直接 POST")
+		logger.Info("ingress=direct: Relay disabled; accepting direct POST only")
 	default: // standalone
 		if cfg.Relay.Enabled {
 			if len(credentialSet.Entries) == 0 {
-				logger.Warn("Relay 已启用但未设置 api-key；当前仅直连 HTTP")
+				logger.Warn("Relay enabled without an API key. Only direct HTTP is available")
 			} else {
 				srv.tunnelSupervisor = relay.NewSupervisor(relay.SupervisorOptions{
 					TunnelURL:          config.ResolveRelayURL(cfg),
@@ -270,7 +270,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 		}
 	}
 	if count := srv.recoverRecordingAudio(); count > 0 {
-		logger.Info(fmt.Sprintf("[recording-recovery] 已恢复 %d 个缺失音频任务", count))
+		logger.Info(fmt.Sprintf("[recording-recovery] recovered %d missing audio jobs", count))
 	}
 
 	if err := srv.startDataImports(); err != nil {
@@ -293,7 +293,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	srv.shutdown = func(reason string) {
 		srv.shutdownOnce.Do(func() {
-			logger.Info("daemon 退出（" + reason + "）")
+			logger.Info("Daemon exiting (" + reason + ")")
 			diagnostics.Write(root, "info", "daemon.shutdown", map[string]any{"profile": ctx.Profile, "reason": reason})
 			if sup := srv.supervisor(); sup != nil {
 				sup.StopAll(reason)
@@ -324,7 +324,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 	}()
 
 	if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		logger.Error("HTTP server 异常：" + err.Error())
+		logger.Error("HTTP server error: " + err.Error())
 		RemoveLockIfOwnedBy(ctx.Paths, selfPID)
 		return err
 	}
@@ -332,6 +332,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 }
 
 type server struct {
+	localeMu                sync.Mutex
 	contextOnce             sync.Once
 	contextDelivery         chan struct{}
 	contextLog              *contextevent.Log
@@ -410,7 +411,7 @@ func (s *server) retargetRelayIfStale() bool {
 	s.shareMu.RUnlock()
 	changed, restarted := sup.Retarget(expected)
 	if changed {
-		s.logger.Info(fmt.Sprintf("health 探针发现 relay 地址过期，已重指并重连隧道：%v", restarted))
+		s.logger.Info(fmt.Sprintf("Health probe detected a stale Relay address; updated and reconnected: %v", restarted))
 	}
 	return changed
 }
@@ -440,8 +441,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if rec := recover(); rec != nil {
 			// 只把 panic 详情（可能带内部路径 / 数据结构）落日志；daemon 可经 Relay
 			// 或非 loopback 绑定被外部访问到，回给调用方的必须是不泄露信息的通用文案。
-			s.logger.Error(fmt.Sprintf("请求处理异常：%v\n%s", rec, debug.Stack()))
-			writeJSON(w, 500, map[string]any{"ok": false, "error": map[string]any{"code": "INTERNAL_ERROR", "message": "内部错误"}})
+			s.logger.Error(fmt.Sprintf("Request handler error: %v\n%s", rec, debug.Stack()))
+			writeJSON(w, 500, map[string]any{"ok": false, "error": map[string]any{"code": "INTERNAL_ERROR", "message": "Internal error"}})
 		}
 	}()
 	if r.Body != nil {
@@ -461,10 +462,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	authCtx, ok := s.authContext(r, path)
 	if !ok {
 		if assetKind(path) != "" {
-			writeAssetError(w, &assets.Error{Status: 401, Code: "UNAUTHORIZED", Message: "token 不一致或缺失", Action: "reauth"})
+			writeAssetError(w, &assets.Error{Status: 401, Code: "UNAUTHORIZED", Message: "Token missing or mismatched", Action: "reauth"})
 			return
 		}
-		writeJSON(w, 401, map[string]any{"ok": false, "error": map[string]any{"code": errs.CodeUnauthorized, "message": "token 不一致或缺失"}})
+		writeJSON(w, 401, map[string]any{"ok": false, "error": map[string]any{"code": errs.CodeUnauthorized, "message": "Token missing or mismatched"}})
 		return
 	}
 
@@ -483,7 +484,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleStatus(w)
 	case path == "/daemon/stop" && r.Method == http.MethodPost:
 		writeJSON(w, 200, map[string]any{"ok": true, "stopping": true})
-		s.logger.Info("收到 /daemon/stop，准备优雅退出")
+		s.logger.Info("Received /daemon/stop; shutting down gracefully")
 		go func() { time.Sleep(50 * time.Millisecond); s.shutdown("stop-endpoint") }()
 	case path == "/daemon/reload" && r.Method == http.MethodPost:
 		set, relayResult := s.reloadCredentials()
@@ -538,7 +539,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(path, "/local-services/"):
 		s.handleLocalService(w, r, path)
 	default:
-		writeJSON(w, 404, map[string]any{"ok": false, "error": map[string]any{"code": errs.CodeNotFound, "message": "未知路径：" + path}})
+		writeJSON(w, 404, map[string]any{"ok": false, "error": map[string]any{"code": errs.CodeNotFound, "message": "Unknown path: " + path}})
 	}
 }
 
@@ -664,13 +665,13 @@ func secretEqual(a, b string) bool {
 func (s *server) handleIngest(w http.ResponseWriter, r *http.Request, auth authResult, field string) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "读取请求体失败"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Cannot read request body"))
 		return
 	}
 	var raw map[string]json.RawMessage
 	if len(body) > 0 {
 		if json.Unmarshal(body, &raw) != nil {
-			writeJSON(w, 400, errBody("INVALID_PARAMS", "请求体不是合法 JSON"))
+			writeJSON(w, 400, errBody("INVALID_PARAMS", "Request body must be valid JSON"))
 			return
 		}
 	}
@@ -785,7 +786,7 @@ func (s *server) relayStatusPayload() map[string]any {
 		}
 		note := any(nil)
 		if !connected {
-			note = "Relay 重连中"
+			note = "Relay reconnecting"
 		}
 		expectedURL := config.ResolveRelayURL(s.cfg)
 		return map[string]any{
@@ -797,15 +798,15 @@ func (s *server) relayStatusPayload() map[string]any {
 			"note": note, "tunnels": status.Tunnels,
 		}
 	}
-	note := "Relay 未启用，走直连 HTTP"
+	note := "Relay disabled; using direct HTTP"
 	switch s.ingressMode {
 	case config.IngressProxied:
-		note = "ingress=proxied：隧道由宿主代理，daemon 仅收 ingest"
+		note = "ingress=proxied: host manages the tunnel; daemon accepts ingestion only"
 	case config.IngressDirect:
-		note = "ingress=direct：隧道关闭，仅接受直接 POST"
+		note = "ingress=direct: tunnel disabled; direct POST only"
 	default:
 		if s.cfg.Relay.Enabled {
-			note = "Relay 已启用但当前 CredentialSet 没有可用 api-key"
+			note = "Relay enabled but current CredentialSet has no usable API key"
 		}
 	}
 	return map[string]any{
@@ -853,9 +854,9 @@ func listenWithFallback(bind string, startPort int, logger *Logger) (net.Listene
 		if err == nil {
 			actualPort := listenerPort(ln, port)
 			if startPort == 0 {
-				logger.Info(fmt.Sprintf("系统分配 daemon 端口 %d", actualPort))
+				logger.Info(fmt.Sprintf("System assigned daemon port %d", actualPort))
 			} else if actualPort != startPort {
-				logger.Info(fmt.Sprintf("起始端口 %d 被占用，最终绑定到 %d", startPort, actualPort))
+				logger.Info(fmt.Sprintf("Starting port %d unavailable; bound to %d", startPort, actualPort))
 			}
 			return ln, actualPort, nil
 		}
@@ -864,10 +865,10 @@ func listenWithFallback(bind string, startPort int, logger *Logger) (net.Listene
 		if !isAddrInUse(err) && !strings.Contains(err.Error(), "address already in use") {
 			return nil, 0, err
 		}
-		logger.Warn(fmt.Sprintf("端口 %d 被占用，改试 %d", port, port+1))
+		logger.Warn(fmt.Sprintf("Port %d unavailable; trying %d", port, port+1))
 		port++
 	}
-	return nil, 0, errs.New(errs.CodeUnknown, "无可用端口")
+	return nil, 0, errs.New(errs.CodeUnknown, "No available port")
 }
 
 func listenerPort(ln net.Listener, fallback int) int {
@@ -900,10 +901,10 @@ func resolveProxyEgress(opts StartOpts, cfg config.Config, logger *Logger) Egres
 	url := firstNonEmptyStr(opts.EgressCallbackURL, cfg.Ingress.EgressCallback.URL)
 	token := firstNonEmptyStr(opts.EgressCallbackToken, cfg.Ingress.EgressCallback.Token)
 	if url == "" {
-		logger.Warn("proxied 模式未配置 egress 回调，出站事件将被丢弃")
+		logger.Warn("No proxied egress callback configured. Outbound events will be dropped")
 		return NoopEgress{}
 	}
-	logger.Info("ingress=proxied：出站事件回投 " + url)
+	logger.Info("ingress=proxied: forwarding outbound events to " + url)
 	return NewProxyEgress(url, token, logger)
 }
 

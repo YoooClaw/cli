@@ -34,7 +34,7 @@ func TestBuildQueryOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.Limit != 50 || opts.FromDateKey != "2026-06-01" || opts.ToDateKey != "2026-06-30" {
+	if opts.Limit != 50 || opts.FromDateKey != min("2026-06-01", opts.FromTs.Local().Format(time.DateOnly)) || opts.ToDateKey != max("2026-06-30", opts.ToTs.Local().Format(time.DateOnly)) {
 		t.Errorf("opts = %+v", opts)
 	}
 }

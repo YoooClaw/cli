@@ -40,11 +40,11 @@ func SendLightEffect(host, apiKey string, segments []map[string]any, repeatInput
 			apiURL, maskKey(apiKey), resolvedTitle, reason))
 	}
 	if apiURL == "" {
-		return SendResult{OK: false, Error: "灯效 API 未配置，请确认构建时已封装 OPENCLAW_HOST_*"}
+		return SendResult{OK: false, Error: "Lighting API unconfigured. Verify build-time OPENCLAW_HOST_* settings"}
 	}
 
 	if len(segments) == 0 {
-		return SendResult{OK: false, Error: "segments 不能为空"}
+		return SendResult{OK: false, Error: "segments cannot be empty"}
 	}
 	repeatTimes, err := NormalizeRepeatTimes(repeatInput)
 	if err != nil {

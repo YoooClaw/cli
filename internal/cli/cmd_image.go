@@ -11,22 +11,22 @@ import (
 )
 
 func newImageCmd() *cobra.Command {
-	c := &cobra.Command{Use: "image", Short: "图片管理 🟢"}
+	c := &cobra.Command{Use: "image", Short: "Manage images 🟢"}
 
-	list := &cobra.Command{Use: "list", Short: "列出所有图片", Args: cobra.NoArgs, RunE: run(imageList)}
+	list := &cobra.Command{Use: "list", Short: "List images", Args: cobra.NoArgs, RunE: run(imageList)}
 	list.Flags().String("status", "", "syncing|synced|sync_failed")
-	list.Flags().String("app", "", "按来源应用过滤")
-	list.Flags().String("client", "", "按 clientLabel 过滤；all 为全部")
-	list.Flags().String("from", "", "created_at 起")
-	list.Flags().String("to", "", "created_at 止")
+	list.Flags().String("app", "", "Filter by source app")
+	list.Flags().String("client", "", "Filter by clientLabel (all includes every client)")
+	list.Flags().String("from", "", "Earliest created_at")
+	list.Flags().String("to", "", "Latest created_at")
 	addLastDaysFlag(list)
-	list.Flags().String("limit", "100", "最大返回条数")
+	list.Flags().String("limit", "100", "Maximum results")
 
-	status := &cobra.Command{Use: "status <id>", Short: "查看单张图片详情", Args: cobra.ExactArgs(1), RunE: run(imageStatus)}
-	pathCmd := &cobra.Command{Use: "path <id>", Short: "打印图片本地文件绝对路径", Args: cobra.ExactArgs(1), RunE: run(imagePath)}
-	pathCmd.Flags().Bool("thumbnail", false, "返回缩略图路径（若有）")
-	storagePath := &cobra.Command{Use: "storage-path", Short: "打印图片存储目录绝对路径", Args: cobra.NoArgs, RunE: run(imageStoragePath)}
-	latest := &cobra.Command{Use: "+latest", Short: "展示最新一张图片详情", Args: cobra.NoArgs, RunE: run(imageLatest)}
+	status := &cobra.Command{Use: "status <id>", Short: "Show image details", Args: cobra.ExactArgs(1), RunE: run(imageStatus)}
+	pathCmd := &cobra.Command{Use: "path <id>", Short: "Print the absolute path to the image file", Args: cobra.ExactArgs(1), RunE: run(imagePath)}
+	pathCmd.Flags().Bool("thumbnail", false, "Return the thumbnail path if available")
+	storagePath := &cobra.Command{Use: "storage-path", Short: "Print the absolute image storage directory", Args: cobra.NoArgs, RunE: run(imageStoragePath)}
+	latest := &cobra.Command{Use: "+latest", Short: "Show the latest image", Args: cobra.NoArgs, RunE: run(imageLatest)}
 
 	c.AddCommand(list, status, pathCmd, storagePath, latest)
 	return c
@@ -100,7 +100,7 @@ func findImage(ctx *clictx.Context, id string) (image.Entry, bool) {
 func imageStatus(ctx *clictx.Context, _ *cobra.Command, args []string) (any, error) {
 	e, ok := findImage(ctx, args[0])
 	if !ok {
-		return nil, errs.New(errs.CodeNotFound, "图片不存在："+args[0])
+		return nil, errs.New(errs.CodeNotFound, "Image not found: "+args[0])
 	}
 	return map[string]any{"ok": true, "image": e}, nil
 }
@@ -108,7 +108,7 @@ func imageStatus(ctx *clictx.Context, _ *cobra.Command, args []string) (any, err
 func imagePath(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	e, ok := findImage(ctx, args[0])
 	if !ok {
-		return nil, errs.New(errs.CodeNotFound, "图片不存在："+args[0])
+		return nil, errs.New(errs.CodeNotFound, "Image not found: "+args[0])
 	}
 	var rel *string
 	if flagBool(cmd, "thumbnail") {
@@ -121,7 +121,7 @@ func imagePath(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, err
 		if e.LastError != nil {
 			lastErr = *e.LastError
 		}
-		return nil, errs.New(errs.CodeImageNotReady, "图片 "+args[0]+" 尚未下载完成",
+		return nil, errs.New(errs.CodeImageNotReady, "Image "+args[0]+" has not finished downloading",
 			map[string]any{"status": e.Status, "lastError": lastErr})
 	}
 	return map[string]any{"ok": true, "path": image.ResolveFile(ctx.Paths.Images, *rel)}, nil

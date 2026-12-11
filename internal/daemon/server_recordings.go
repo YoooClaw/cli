@@ -100,7 +100,7 @@ func (s *server) recordingReadSources(w http.ResponseWriter, source string) ([]r
 // reads, then registers only the selected record for existing storage mutations.
 func prepareRecordingMutation(w http.ResponseWriter, r *http.Request, auth authResult, store *recording.Storage, id string, allowMissing bool) (recording.Entry, bool) {
 	if !fsutil.IsSafeName(id) {
-		gatewayErr(w, "INVALID_PARAMS", "recordingId 含非法字符")
+		gatewayErr(w, "INVALID_PARAMS", "recordingId contains invalid characters")
 		return recording.Entry{}, false
 	}
 	entry, found, err := store.LookupSourceByID(r.Context(), id)
@@ -161,7 +161,7 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 		// 必须在入口挡掉 ../ 之类的穿越。
 		if !fsutil.IsSafeName(recordingID) || strings.ContainsFunc(body.RecordingID, unicode.IsControl) {
 			reason = "recordingId_unsafe"
-			gatewayErr(w, "INVALID_PARAMS", "recordingId 含非法字符（不允许路径分隔符等）")
+			gatewayErr(w, "INVALID_PARAMS", "recordingId contains invalid characters such as path separators")
 			return
 		}
 		stage, reason = "source", "sourceType_invalid"
@@ -244,7 +244,7 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 			gatewayErr(w, code, err.Error())
 			return
 		}
-		s.logger.Info(diagnostics.SafeLogText("[recording-result] 写入受理: recordingId=" + recordingID +
+		s.logger.Info(diagnostics.SafeLogText("[recording-result] write accepted: recordingId=" + recordingID +
 			", sourceType=" + result.SourceType + ", audio_status=" + result.AudioStatus +
 			", relay=" + r.Header.Get(relay.InternalRequestIDHeader)))
 		gatewayOK(w, result)
@@ -268,7 +268,7 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		if !fsutil.IsSafeName(recordingID) || strings.ContainsFunc(body.RecordingID, unicode.IsControl) {
-			gatewayErr(w, "INVALID_PARAMS", "recordingId 含非法字符（不允许路径分隔符等）")
+			gatewayErr(w, "INVALID_PARAMS", "recordingId contains invalid characters such as path separators")
 			return
 		}
 		if body.ASR != nil {
@@ -299,7 +299,7 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 		// an uploaded cloud URL and the standard audio layout. Adoption alone
 		// cannot supply that transport contract.
 		if entry.LegacyCapture {
-			gatewayErr(w, "SOURCE_UNREADABLE", "历史 Capture 录音暂不支持重新转写，请在 Capture 端重新转写后同步")
+			gatewayErr(w, "SOURCE_UNREADABLE", "Retranscribe historical Capture recordings in Capture, then sync again")
 			return
 		}
 		if !recording.CanStartTranscription(entry.Status) {
@@ -307,7 +307,7 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		if body.ASR == nil {
-			s.logger.Info(diagnostics.SafeLogText("[recording-retranscribe] 使用本地 asr-config.json（mode=" + asr.Mode + maskedKeyLog(asr) + "）"))
+			s.logger.Info(diagnostics.SafeLogText("[recording-retranscribe] using local asr-config.json (mode=" + asr.Mode + maskedKeyLog(asr) + ")"))
 		}
 		finishRecording := s.beginRecordingWrite()
 		go func() {
@@ -316,10 +316,10 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 				OnContentCommit: s.notifyRecordingContent,
 				NotifyStatus:    s.notifyRecordingStatus,
 			}); err != nil {
-				s.logger.Error(diagnostics.SafeLogText("[recording-retranscribe] 重试转写失败: " + recordingID + ", " + err.Error()))
+				s.logger.Error(diagnostics.SafeLogText("[recording-retranscribe] retry failed: " + recordingID + ", " + err.Error()))
 			}
 		}()
-		gatewayOK(w, map[string]any{"ok": true, "recordingId": recordingID, "message": "转写已重新触发"})
+		gatewayOK(w, map[string]any{"ok": true, "recordingId": recordingID, "message": "Transcription requested again"})
 
 	case "recordings.asr.init":
 		defer s.beginRecordingWrite()()
@@ -367,13 +367,13 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 				return
 			}
 			if err := source.store.LoadError(); err != nil {
-				s.logger.Warn(diagnostics.SafeLogText("[recording-list] " + source.source + " 索引不可用: " + err.Error()))
+				s.logger.Warn(diagnostics.SafeLogText("[recording-list] " + source.source + " index unavailable: " + err.Error()))
 				gatewayErr(w, "RECORDING_LIST_UNAVAILABLE", "recording list unavailable")
 				return
 			}
 			snapshot, err := source.store.ReadSourceSnapshot(r.Context(), capturerecording.Query{})
 			if err != nil {
-				s.logger.Warn(diagnostics.SafeLogText("[recording-list] " + source.source + " 索引读取失败: " + err.Error()))
+				s.logger.Warn(diagnostics.SafeLogText("[recording-list] " + source.source + " index read failed: " + err.Error()))
 				gatewayErr(w, "RECORDING_LIST_UNAVAILABLE", "recording list unavailable")
 				return
 			}
@@ -518,14 +518,14 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		if body.DeleteRemote {
-			s.logger.Info(diagnostics.SafeLogText("录音已删除: " + recordingID + ", sourceType=" + source))
+			s.logger.Info(diagnostics.SafeLogText("Recording deleted: " + recordingID + ", sourceType=" + source))
 		} else {
-			s.logger.Info(diagnostics.SafeLogText("录音本地文件已清理: " + recordingID + ", sourceType=" + source))
+			s.logger.Info(diagnostics.SafeLogText("Local recording files cleared: " + recordingID + ", sourceType=" + source))
 		}
 		gatewayOK(w, map[string]any{"ok": true, "recordingId": recordingID, "sourceType": source, "deletedRemote": body.DeleteRemote})
 
 	default:
-		writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "未知路径："+path))
+		writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "Unknown path: "+path))
 	}
 }
 
@@ -552,7 +552,7 @@ func (s *server) notifyRecordingStatus(event recording.StatusEvent) {
 	}
 	if eventLog != nil {
 		if err := eventLog.Append(event); err != nil {
-			s.logger.Warn(diagnostics.SafeLogText("[recording-status] 事件落盘失败: " + err.Error()))
+			s.logger.Warn(diagnostics.SafeLogText("[recording-status] cannot persist event: " + err.Error()))
 		}
 	}
 	// 事件只回给这条录音的来源客户端；来源不明的历史数据（label 空/default）
@@ -565,7 +565,7 @@ func (s *server) notifyRecordingStatus(event recording.StatusEvent) {
 	}
 	if egress := s.currentEgress(); egress != nil {
 		if err := egress.PushEventTo(label, "recording.status", event); err != nil {
-			s.logger.Warn(diagnostics.SafeLogText("[recording-status] 出站事件投递失败: " + err.Error()))
+			s.logger.Warn(diagnostics.SafeLogText("[recording-status] outbound delivery failed: " + err.Error()))
 		}
 	}
 }

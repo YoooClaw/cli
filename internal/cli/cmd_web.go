@@ -24,34 +24,34 @@ const (
 func newSyncedWebPageCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "synced-web-page",
-		Short: "本地已同步网页管理，不访问互联网 🟢",
+		Short: "Manage locally synced web pages offline 🟢",
 	}
 
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "按收藏时间倒序列出所有已同步网页 🟢",
+		Short: "List synced web pages, newest capture first 🟢",
 		Args:  cobra.NoArgs,
 		RunE:  run(webList),
 	}
 	addWebQueryFlags(list)
 	pathCmd := &cobra.Command{
 		Use:   "path <urlHash>",
-		Short: "根据 URL 哈希打印网页 Markdown 文件绝对路径 🟢",
+		Short: "Print the absolute Markdown file path for a URL hash 🟢",
 		Args:  cobra.ExactArgs(1),
 		RunE:  run(webPath),
 	}
-	pathCmd.Flags().String("version", "", "取指定历史版本的文件（默认最新版）")
+	pathCmd.Flags().String("version", "", "Read a specific saved version (defaults to latest)")
 	search := &cobra.Command{
 		Use:   "search <keyword>",
-		Short: "在已同步网页的标题、URL 和 Markdown 正文中搜索 🟢",
+		Short: "Search titles, URLs, and Markdown content of synced pages 🟢",
 		Args:  cobra.ExactArgs(1),
 		RunE:  run(webSearch),
 	}
-	search.Flags().String("limit", strconv.Itoa(defaultWebSearchLimit), "最多返回的网页数量（默认 20）")
+	search.Flags().String("limit", strconv.Itoa(defaultWebSearchLimit), "Maximum pages to return (default 20)")
 	addWebQueryFlags(search)
 	storagePath := &cobra.Command{
 		Use:   "storage-path",
-		Short: "查询网页存储路径 🟢",
+		Short: "Print web page storage path 🟢",
 		Args:  cobra.NoArgs,
 		RunE:  run(webStoragePath),
 	}
@@ -62,10 +62,10 @@ func newSyncedWebPageCmd() *cobra.Command {
 }
 
 func addWebQueryFlags(cmd *cobra.Command) {
-	cmd.Flags().String("from", "", "包含在该 ISO 8601 时间及之后抓取的网页")
-	cmd.Flags().String("to", "", "包含在该 ISO 8601 时间之前抓取的网页")
+	cmd.Flags().String("from", "", "Include pages captured at or after this ISO 8601 timestamp")
+	cmd.Flags().String("to", "", "Include pages captured before this ISO 8601 timestamp")
 	addLastDaysFlag(cmd)
-	cmd.Flags().String("client", "", "按 clientLabel 过滤；all 为全部")
+	cmd.Flags().String("client", "", "Filter by clientLabel (all includes every client)")
 }
 
 func parseWebListBoundary(raw, option string) (*time.Time, error) {
@@ -76,7 +76,7 @@ func parseWebListBoundary(raw, option string) (*time.Time, error) {
 	if !ok {
 		return nil, errs.Newf(
 			errs.CodeInvalidArgument,
-			"%s 必须是带时区的 ISO 8601 时间，例如 2026-07-29T00:00:00+08:00",
+			"%s must be an ISO 8601 timestamp with offset, such as 2026-07-29T00:00:00Z",
 			option,
 		)
 	}
@@ -165,24 +165,24 @@ func webPath(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error
 		}
 		file, ok := findVersion(files, version)
 		if !ok {
-			return nil, errs.Newf(errs.CodeNotFound, "版本不存在：v%d", version)
+			return nil, errs.Newf(errs.CodeNotFound, "Version not found: v%d", version)
 		}
 		path, ok := resolveWebPageFile(ctx.Paths.WebPages, file.RelativePath)
 		if !ok {
-			return nil, errs.New(errs.CodeStorageUnavailable, "版本文件路径不可用："+args[0])
+			return nil, errs.New(errs.CodeStorageUnavailable, "Version file path unavailable: "+args[0])
 		}
 		return map[string]any{"ok": true, "path": path, "version": file.Version, "current": file.Current}, nil
 	}
 
 	entry, ok := findWebPageByHash(webpage.ReadIndex(ctx.Paths.WebPages), args[0])
 	if !ok {
-		return nil, errs.New(errs.CodeNotFound, "网页不存在："+args[0])
+		return nil, errs.New(errs.CodeNotFound, "Web page not found: "+args[0])
 	}
 	path, ok := resolveWebPageFile(ctx.Paths.WebPages, entry.RelativePath)
 	if !ok {
 		return nil, errs.New(
 			errs.CodeStorageUnavailable,
-			"网页 Markdown 文件路径不可用："+args[0],
+			"Web page Markdown path unavailable: "+args[0],
 		)
 	}
 	return map[string]any{"ok": true, "path": path}, nil
@@ -328,7 +328,7 @@ func positiveIntFlag(cmd *cobra.Command, name string, fallback int) (int, error)
 	}
 	value, err := strconv.Atoi(raw)
 	if err != nil || value <= 0 {
-		return 0, errs.Newf(errs.CodeInvalidArgument, "--%s 必须是正整数", name)
+		return 0, errs.Newf(errs.CodeInvalidArgument, "--%s must be a positive integer", name)
 	}
 	return value, nil
 }
@@ -336,7 +336,7 @@ func positiveIntFlag(cmd *cobra.Command, name string, fallback int) (int, error)
 func webSearch(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	keyword := args[0]
 	if strings.TrimSpace(keyword) == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "搜索关键词不能为空")
+		return nil, errs.New(errs.CodeInvalidArgument, "Search keyword cannot be empty")
 	}
 	limit, err := positiveIntFlag(cmd, "limit", defaultWebSearchLimit)
 	if err != nil {
@@ -358,7 +358,7 @@ func queriedWebPages(dir string, cmd *cobra.Command) ([]webpage.Entry, error) {
 		return nil, err
 	}
 	if from != nil && to != nil && from.After(*to) {
-		return nil, errs.New(errs.CodeInvalidArgument, "--from 不能晚于 --to")
+		return nil, errs.New(errs.CodeInvalidArgument, "--from must not be later than --to")
 	}
 
 	client := flagStr(cmd, "client")

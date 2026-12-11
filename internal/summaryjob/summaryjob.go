@@ -46,7 +46,7 @@ const (
 var attentionKeywords = []string{
 	"待办", "需要", "麻烦", "确认", "回复", "审批", "开会", "会议", "安排",
 	"截止", "紧急", "异常", "失败", "风险",
-	"todo", "deadline", "urgent", "error", "failed",
+	"todo", "deadline", "urgent", "risk", "error", "failed",
 }
 
 // QueryMeta 是任务记录的查询条件（原始字符串，用于展示与复现）。
@@ -136,7 +136,7 @@ func createJobID() string {
 
 func assertJobID(id string) error {
 	if !jobIDRE.MatchString(id) {
-		return errs.New(errs.CodeInvalidArgument, "summary job id 不合法")
+		return errs.New(errs.CodeInvalidArgument, "Invalid summary job ID")
 	}
 	return nil
 }
@@ -217,13 +217,13 @@ func readMeta(notificationsDir, id string) (*meta, error) {
 	var m meta
 	exists, err := fsutil.ReadJSON(metaPath(dir), &m)
 	if err != nil {
-		return nil, errs.Newf(errs.CodeInvalidArgument, "summary job 元数据损坏: %s", id)
+		return nil, errs.Newf(errs.CodeInvalidArgument, "Corrupt summary job metadata: %s", id)
 	}
 	if !exists {
-		return nil, errs.Newf(errs.CodeNotFound, "summary job 不存在: %s", id)
+		return nil, errs.Newf(errs.CodeNotFound, "Summary job not found: %s", id)
 	}
 	if m.SchemaVersion != 1 || m.ID == "" {
-		return nil, errs.Newf(errs.CodeInvalidArgument, "summary job 元数据损坏: %s", id)
+		return nil, errs.Newf(errs.CodeInvalidArgument, "Corrupt summary job metadata: %s", id)
 	}
 	return &m, nil
 }
@@ -237,7 +237,7 @@ func readChunkNotifications(dir, chunkID string) ([]compactNotification, error) 
 	var cf chunkFile
 	exists, err := fsutil.ReadJSON(chunkPath(dir, chunkID), &cf)
 	if err != nil || !exists {
-		return nil, errs.Newf(errs.CodeInvalidArgument, "summary job 分片损坏: %s", chunkID)
+		return nil, errs.Newf(errs.CodeInvalidArgument, "Corrupt summary job chunk: %s", chunkID)
 	}
 	return cf.Notifications, nil
 }
@@ -422,7 +422,7 @@ func Next(notificationsDir, id string) (map[string]any, error) {
 		return nil, err
 	}
 	if m.Status == "cancelled" {
-		return nil, errs.Newf(errs.CodeInvalidArgument, "summary job 已取消: %s", id)
+		return nil, errs.Newf(errs.CodeInvalidArgument, "Summary job cancelled: %s", id)
 	}
 	dir := jobDir(notificationsDir, id)
 
@@ -474,15 +474,15 @@ func Commit(notificationsDir, id, chunkID, summaryText string) (map[string]any, 
 		return nil, err
 	}
 	if m.Status == "cancelled" {
-		return nil, errs.Newf(errs.CodeInvalidArgument, "summary job 已取消: %s", id)
+		return nil, errs.Newf(errs.CodeInvalidArgument, "Summary job cancelled: %s", id)
 	}
 	idx := indexOfID(m.Chunks, chunkID)
 	if idx < 0 {
-		return nil, errs.Newf(errs.CodeNotFound, "summary job 分片不存在: %s", chunkID)
+		return nil, errs.Newf(errs.CodeNotFound, "Summary job chunk not found: %s", chunkID)
 	}
 	text := strings.TrimRight(summaryText, "\n") + "\n"
 	if strings.TrimSpace(text) == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "分片摘要不能为空")
+		return nil, errs.New(errs.CodeInvalidArgument, "Chunk summary cannot be empty")
 	}
 	if err := writeChunkSummary(notificationsDir, m, idx, text); err != nil {
 		return nil, err
@@ -512,7 +512,7 @@ func Run(notificationsDir, id string, maxChunks int, includeResult bool) (map[st
 		return nil, err
 	}
 	if m.Status == "cancelled" {
-		return nil, errs.Newf(errs.CodeInvalidArgument, "summary job 已取消: %s", id)
+		return nil, errs.Newf(errs.CodeInvalidArgument, "Summary job cancelled: %s", id)
 	}
 	dir := jobDir(notificationsDir, id)
 	processed := make([]any, 0)
@@ -648,15 +648,15 @@ func finalizeResultIfReady(notificationsDir string, m *meta) (string, error) {
 func buildResultMarkdown(notificationsDir string, m *meta) (string, error) {
 	dir := jobDir(notificationsDir, m.ID)
 	var b strings.Builder
-	b.WriteString("# 通知总结任务 " + m.ID + "\n\n")
-	b.WriteString("- 通知数: " + strconv.Itoa(m.Total) + "\n")
-	b.WriteString("- 时间范围: " + dash(m.Range.Oldest) + " 至 " + dash(m.Range.Newest) + "\n")
-	b.WriteString("- 分片数: " + strconv.Itoa(len(m.Chunks)) + "\n\n")
-	b.WriteString("## 分片摘要\n\n")
+	b.WriteString("# Notification summary job " + m.ID + "\n\n")
+	b.WriteString("- Notifications: " + strconv.Itoa(m.Total) + "\n")
+	b.WriteString("- Time range: " + dash(m.Range.Oldest) + " to " + dash(m.Range.Newest) + "\n")
+	b.WriteString("- Chunks: " + strconv.Itoa(len(m.Chunks)) + "\n\n")
+	b.WriteString("## Chunk summaries\n\n")
 	for _, c := range m.Chunks {
-		b.WriteString("### " + c.ID + " · " + strconv.Itoa(c.Count) + " 条 · " + dash(c.Range.Oldest) + " 至 " + dash(c.Range.Newest) + "\n\n")
+		b.WriteString("### " + c.ID + " · " + strconv.Itoa(c.Count) + " entries · " + dash(c.Range.Oldest) + " to " + dash(c.Range.Newest) + "\n\n")
 		if c.SummaryFile == "" {
-			b.WriteString("(未提交摘要)\n\n")
+			b.WriteString("(No summary submitted)\n\n")
 			continue
 		}
 		raw, err := readFileTrim(filepath.Join(dir, c.SummaryFile))
@@ -694,26 +694,26 @@ func buildExtractiveChunkSummary(c chunk, notifications []compactNotification) s
 	}
 
 	var b strings.Builder
-	b.WriteString("## 分片 " + c.ID + "\n\n")
-	b.WriteString("- 数量: " + strconv.Itoa(c.Count) + "\n")
-	b.WriteString("- 时间范围: " + dash(c.Range.Oldest) + " 至 " + dash(c.Range.Newest) + "\n")
-	b.WriteString("- 主要 App: " + formatTopCounts(byApp, 5) + "\n")
-	b.WriteString("- 主要发送人/会话: " + formatTopCounts(bySender, 8) + "\n\n")
-	b.WriteString("### 可能需要关注\n")
+	b.WriteString("## Chunk " + c.ID + "\n\n")
+	b.WriteString("- Count: " + strconv.Itoa(c.Count) + "\n")
+	b.WriteString("- Time range: " + dash(c.Range.Oldest) + " to " + dash(c.Range.Newest) + "\n")
+	b.WriteString("- Top apps: " + formatTopCounts(byApp, 5) + "\n")
+	b.WriteString("- Top senders/conversations: " + formatTopCounts(bySender, 8) + "\n\n")
+	b.WriteString("### Items needing attention\n")
 	if len(attention) > 0 {
 		for _, line := range attention {
 			b.WriteString("- " + line + "\n")
 		}
 	} else {
-		b.WriteString("- 无明显待办、风险或异常样例\n")
+		b.WriteString("- No apparent tasks, risks, or anomalies in the sample\n")
 	}
-	b.WriteString("\n### 最近样例\n")
+	b.WriteString("\n### Recent examples\n")
 	if len(latest) > 0 {
 		for _, line := range latest {
 			b.WriteString("- " + line + "\n")
 		}
 	} else {
-		b.WriteString("- 无\n")
+		b.WriteString("- None\n")
 	}
 	return strings.TrimRight(b.String(), "\n") + "\n"
 }
@@ -752,7 +752,7 @@ func formatTopCounts(counts map[string]int, limit int) string {
 		rows = rows[:limit]
 	}
 	if len(rows) == 0 {
-		return "无"
+		return "None"
 	}
 	parts := make([]string, 0, len(rows))
 	for _, r := range rows {
@@ -811,7 +811,7 @@ func dash(s *string) string {
 func readFileTrim(path string) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", errs.Newf(errs.CodeNotFound, "无法读取分片摘要: %s", path)
+		return "", errs.Newf(errs.CodeNotFound, "Cannot read chunk summary: %s", path)
 	}
 	return strings.TrimSpace(string(raw)), nil
 }

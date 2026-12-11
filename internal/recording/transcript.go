@@ -126,7 +126,7 @@ func BuildTranscriptMarkdown(result TranscriptionResult, markers []Marker, recor
 		title = strings.TrimSpace(recordingName)
 	}
 	if title == "" {
-		title = "录音转写"
+		title = "Recording transcript"
 	}
 	if len([]rune(title)) > 10 {
 		title = string([]rune(title)[:10])
@@ -134,11 +134,11 @@ func BuildTranscriptMarkdown(result TranscriptionResult, markers []Marker, recor
 
 	var lines []string
 	lines = append(lines, "# "+title, "")
-	lines = append(lines, "> 录音名称："+recordingName)
-	lines = append(lines, "> 时长："+formatDuration(durationSec))
-	lines = append(lines, "> 创建时间："+createdAt)
+	lines = append(lines, "> Recording: "+recordingName)
+	lines = append(lines, "> Duration: "+formatDuration(durationSec))
+	lines = append(lines, "> Created: "+createdAt)
 	if len(markers) > 0 {
-		lines = append(lines, fmt.Sprintf("> 关键点数：%d", len(markers)))
+		lines = append(lines, fmt.Sprintf("> Key points: %d", len(markers)))
 	}
 	lines = append(lines, "", "---", "")
 
@@ -148,7 +148,7 @@ func BuildTranscriptMarkdown(result TranscriptionResult, markers []Marker, recor
 		markerIdx := 0
 		for _, seg := range result.Segments {
 			for markerIdx < len(sorted) && sorted[markerIdx].TimestampMS <= valueOrZero(seg.StartMS) {
-				lines = append(lines, "**[关键点 "+formatTimestamp(sorted[markerIdx].TimestampMS)+"]**", "")
+				lines = append(lines, "**[Key point "+formatTimestamp(sorted[markerIdx].TimestampMS)+"]**", "")
 				markerIdx++
 			}
 			if text := formatTranscriptSegmentText(seg); text != "" {
@@ -156,14 +156,14 @@ func BuildTranscriptMarkdown(result TranscriptionResult, markers []Marker, recor
 			}
 		}
 		for markerIdx < len(sorted) {
-			lines = append(lines, "**[关键点 "+formatTimestamp(sorted[markerIdx].TimestampMS)+"]**", "")
+			lines = append(lines, "**[Key point "+formatTimestamp(sorted[markerIdx].TimestampMS)+"]**", "")
 			markerIdx++
 		}
 	} else if strings.TrimSpace(result.Text) != "" {
 		if len(markers) > 0 {
-			lines = append(lines, "### 关键点", "")
+			lines = append(lines, "### Key points", "")
 			for _, marker := range markers {
-				lines = append(lines, "- **[关键点 "+formatTimestamp(marker.TimestampMS)+"]**")
+				lines = append(lines, "- **[Key point "+formatTimestamp(marker.TimestampMS)+"]**")
 			}
 			lines = append(lines, "", "---", "")
 		}
@@ -233,7 +233,7 @@ func extractSummary(text string) string {
 		}
 		return string(runes[:10])
 	}
-	return "录音转写"
+	return "Recording transcript"
 }
 
 // transcriptSpeakerPrefix renders a name as inline Markdown. The result.write
@@ -257,7 +257,7 @@ func transcriptSpeakerPrefix(seg TranscriptSegment, includeID bool) string {
 		return out.String() + "："
 	}
 	if includeID && seg.SpeakerID != nil {
-		return fmt.Sprintf("说话人%d：", *seg.SpeakerID)
+		return fmt.Sprintf("Speaker %d: ", *seg.SpeakerID)
 	}
 	return ""
 }

@@ -39,8 +39,8 @@ func expandHome(path string) string {
 func parseFileRef(rest string) (path, field string, err error) {
 	hashIdx := strings.LastIndex(rest, "#")
 	if hashIdx < 0 {
-		return "", "", errs.New(errs.CodeConfigInvalid, "file: 引用缺少 #字段："+rest).
-			WithHint("格式应为 file:<path>#<jsonField>")
+		return "", "", errs.New(errs.CodeConfigInvalid, "Missing #field in file reference: "+rest).
+			WithHint("Expected file:<path>#<jsonField>")
 	}
 	return expandHome(rest[:hashIdx]), rest[hashIdx+1:], nil
 }
@@ -48,8 +48,8 @@ func parseFileRef(rest string) (path, field string, err error) {
 func parseKeychainRef(rest string) (service, account string, err error) {
 	slashIdx := strings.Index(rest, "/")
 	if slashIdx < 0 {
-		return "", "", errs.New(errs.CodeConfigInvalid, "keychain: 引用缺少 /account："+rest).
-			WithHint("格式应为 keychain:<service>/<account>")
+		return "", "", errs.New(errs.CodeConfigInvalid, "Missing /account in keychain reference: "+rest).
+			WithHint("Expected keychain:<service>/<account>")
 	}
 	return rest[:slashIdx], rest[slashIdx+1:], nil
 }
@@ -58,8 +58,8 @@ func parseKeychainRef(rest string) (service, account string, err error) {
 func ResolveRef(ref string) (ResolvedRef, error) {
 	colonIdx := strings.Index(ref, ":")
 	if colonIdx < 0 {
-		return ResolvedRef{}, errs.New(errs.CodeConfigInvalid, "非法凭据引用："+ref).
-			WithHint("支持 env: / file: / keychain: / inline:")
+		return ResolvedRef{}, errs.New(errs.CodeConfigInvalid, "Invalid credential reference: "+ref).
+			WithHint("Supported schemes: env:, file:, keychain:, inline:")
 	}
 	scheme, rest := ref[:colonIdx], ref[colonIdx+1:]
 
@@ -88,8 +88,8 @@ func ResolveRef(ref string) (ResolvedRef, error) {
 		decoded, _ := base64.StdEncoding.DecodeString(rest)
 		return ResolvedRef{Source: "inline", Value: string(decoded)}, nil
 	default:
-		return ResolvedRef{}, errs.New(errs.CodeConfigInvalid, "不支持的凭据引用 scheme："+scheme).
-			WithHint("支持 env: / file: / keychain: / inline:")
+		return ResolvedRef{}, errs.New(errs.CodeConfigInvalid, "Unsupported credential reference scheme: "+scheme).
+			WithHint("Supported schemes: env:, file:, keychain:, inline:")
 	}
 }
 
@@ -97,7 +97,7 @@ func ResolveRef(ref string) (ResolvedRef, error) {
 func WriteRef(ref, value string) (ResolvedRef, error) {
 	colonIdx := strings.Index(ref, ":")
 	if colonIdx < 0 {
-		return ResolvedRef{}, errs.New(errs.CodeConfigInvalid, "非法凭据引用："+ref)
+		return ResolvedRef{}, errs.New(errs.CodeConfigInvalid, "Invalid credential reference: "+ref)
 	}
 	scheme, rest := ref[:colonIdx], ref[colonIdx+1:]
 
@@ -125,15 +125,15 @@ func WriteRef(ref, value string) (ResolvedRef, error) {
 			return ResolvedRef{}, err
 		}
 		if !keychainSetFn(service, account, value) {
-			return ResolvedRef{}, errs.New(errs.CodeKeychainUnavailable, "keychain 写入失败："+service+"/"+account).
-				WithHint("当前平台可能没有可用的 keychain 工具，请改用 file: 引用")
+			return ResolvedRef{}, errs.New(errs.CodeKeychainUnavailable, "Keychain write failed: "+service+"/"+account).
+				WithHint("Keychain tool may be unavailable. Use a file: reference")
 		}
 		return ResolvedRef{Source: "keychain", Value: value, Location: service + "/" + account}, nil
 	case "env":
-		return ResolvedRef{}, errs.New(errs.CodeInvalidArgument, "env: 引用无法持久化写入；请改用 file: 或 keychain:")
+		return ResolvedRef{}, errs.New(errs.CodeInvalidArgument, "Cannot persist to an env: reference. Use file: or keychain:")
 	case "inline":
-		return ResolvedRef{}, errs.New(errs.CodeInvalidArgument, "inline: 引用需直接写进 config，不通过 writeRef")
+		return ResolvedRef{}, errs.New(errs.CodeInvalidArgument, "Set inline: references directly in configuration")
 	default:
-		return ResolvedRef{}, errs.New(errs.CodeConfigInvalid, "不支持的凭据引用 scheme："+scheme)
+		return ResolvedRef{}, errs.New(errs.CodeConfigInvalid, "Unsupported credential reference scheme: "+scheme)
 	}
 }

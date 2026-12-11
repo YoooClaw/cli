@@ -26,12 +26,12 @@ const bin = resolveBinary();
 if (!bin) {
   const target = `${process.platform}-${process.arch}`;
   process.stderr.write(
-    `@yoooclaw/cli: 找不到当前平台的二进制（${target}）。\n` +
-      "可能原因：\n" +
-      "  - 该平台暂不支持（当前支持 darwin/linux 的 x64+arm64、win32 的 x64）\n" +
-      "  - 安装时跳过了 optionalDependencies（--no-optional / --omit=optional）\n" +
-      "macOS / Linux 安装脚本：https://artifact.yoooclaw.com/cli/install.sh\n" +
-      "Windows PowerShell 安装脚本：https://artifact.yoooclaw.com/cli/install.ps1\n",
+    `@yoooclaw/cli: platform binary missing for ${target}.\n` +
+      "Possible causes:\n" +
+      "  - Unsupported platform (supported: macOS/Linux x64 and arm64, Windows x64)\n" +
+      "  - Optional dependencies were omitted (--no-optional / --omit=optional)\n" +
+      "macOS / Linux installer: https://artifact.yoooclaw.com/cli/install.sh\n" +
+      "Windows PowerShell installer: https://artifact.yoooclaw.com/cli/install.ps1\n",
   );
   process.exit(1);
 }
@@ -46,7 +46,7 @@ if (process.platform !== "win32") {
 
 const result = spawnSync(bin, process.argv.slice(2), { stdio: "inherit" });
 if (result.error) {
-  process.stderr.write(`@yoooclaw/cli: 启动二进制失败：${result.error.message}\n`);
+  process.stderr.write(`@yoooclaw/cli: cannot start binary: ${result.error.message}\n`);
   process.exit(1);
 }
 // 子进程被信号杀死时 status 为 null；统一以非零码退出。

@@ -289,8 +289,8 @@ func Load(p paths.Paths) (Config, error) {
 func Require(p paths.Paths) (Config, error) {
 	if !Exists(p) {
 		return Config{}, errs.New(errs.CodeConfigInvalid,
-			"profile `"+p.Profile+"` 尚未初始化",
-			map[string]any{"hint": "先运行 yoooclaw config init", "checkedPaths": []string{p.Config}})
+			"profile `"+p.Profile+"` has not been initialized",
+			map[string]any{"hint": "Run yoooclaw config init first", "checkedPaths": []string{p.Config}})
 	}
 	return Load(p)
 }

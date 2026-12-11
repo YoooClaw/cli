@@ -16,15 +16,15 @@ import (
 const apiKeyField = "apiKey"
 
 func newMigrateCmd() *cobra.Command {
-	c := &cobra.Command{Use: "migrate", Short: "从 openclaw 插件迁移数据 🟢"}
+	c := &cobra.Command{Use: "migrate", Short: "Migrate data from the OpenClaw plugin 🟢"}
 	fromOC := &cobra.Command{
 		Use:   "from-openclaw",
-		Short: "迁移 notifications/recordings/规则/api-key 到 ~/.yoooclaw",
+		Short: "Migrate notifications, recordings, rules, and API keys to ~/.yoooclaw",
 		Args:  cobra.NoArgs,
 		RunE:  run(migrateFromOpenclaw),
 	}
-	fromOC.Flags().Bool("dry-run", false, "只打印迁移计划，不写入")
-	fromOC.Flags().String("source", "", "自定义源目录，默认 ~/.openclaw")
+	fromOC.Flags().Bool("dry-run", false, "Preview the migration without writing")
+	fromOC.Flags().String("source", "", "Source directory (defaults to ~/.openclaw)")
 	c.AddCommand(fromOC)
 	return c
 }
@@ -90,7 +90,7 @@ func migrateFromOpenclaw(ctx *clictx.Context, cmd *cobra.Command, _ []string) (a
 			"ok": true, "dryRun": true, "source": sourceRoot, "profile": ctx.Profile,
 			"backup": backupOrNil(willBackup, backupDir), "subdirs": plansAny,
 			"apiKey": map[string]any{"action": apiKeyAction},
-			"hint":   "迁移前请先停止 openclaw 客户端，避免插件还在写 notifications 导致数据竞争",
+			"hint":   "Stop the OpenClaw client before migration to prevent concurrent notification writes",
 		}, nil
 	}
 

@@ -9,16 +9,16 @@ import (
 func newLogCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "log [keyword]",
-		Short: "日志检索 🟢",
+		Short: "Search logs 🟢",
 		Args:  cobra.MaximumNArgs(1),
 		RunE:  run(logSearch),
 	}
-	c.Flags().String("from", "", "YYYY-MM-DD，默认 7 天前")
-	c.Flags().String("to", "", "YYYY-MM-DD，默认今天")
-	c.Flags().String("limit", "50", "最大返回条数")
-	c.Flags().String("level", "", "过滤日志级别")
+	c.Flags().String("from", "", "YYYY-MM-DD (defaults to seven days ago)")
+	c.Flags().String("to", "", "YYYY-MM-DD (defaults to today)")
+	c.Flags().String("limit", "50", "Maximum results")
+	c.Flags().String("level", "", "Filter by log level")
 
-	errorsCmd := &cobra.Command{Use: "+errors", Short: "昨天起的 error 级日志", Args: cobra.NoArgs, RunE: run(logErrors)}
+	errorsCmd := &cobra.Command{Use: "+errors", Short: "Error logs since yesterday", Args: cobra.NoArgs, RunE: run(logErrors)}
 	c.AddCommand(errorsCmd)
 	return c
 }

@@ -15,12 +15,12 @@ import (
 func newUninstallCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "uninstall",
-		Short: "卸载 yoooclaw：停 daemon、删二进制与配置（默认保留数据）🔴",
+		Short: "Uninstall yoooclaw, stop the daemon and remove binaries and configuration (retains data by default)",
 		Args:  cobra.NoArgs,
 		RunE:  run(uninstall),
 	}
-	c.Flags().Bool("data", false, "连同通知/录音/图片等数据一起删除（清空 "+paths.RootDir()+"）")
-	c.Flags().Bool("yes", false, "跳过确认")
+	c.Flags().Bool("data", false, "Also remove notifications, recordings, images, and other data (clears "+paths.RootDir()+")")
+	c.Flags().Bool("yes", false, "Skip confirmation")
 	return c
 }
 
@@ -29,16 +29,16 @@ func uninstall(_ *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	root := paths.RootDir()
 
 	if !flagBool(cmd, "yes") {
-		q := "确认卸载 yoooclaw？将停止 daemon 并删除二进制与配置（保留数据）"
+		q := "Uninstall yoooclaw, stop the daemon and remove binaries and configuration while retaining data?"
 		if withData {
-			q = "确认卸载 yoooclaw？将停止 daemon，并删除二进制、配置与全部数据（" + root + "）"
+			q = "Uninstall yoooclaw, stop the daemon and remove binaries, configuration, and all data (" + root + ")"
 		}
 		ok, err := prompt.Confirm(q, false)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, errs.New(errs.CodeConfirmationRequired, "已取消")
+			return nil, errs.New(errs.CodeConfirmationRequired, "Cancelled")
 		}
 	}
 
@@ -56,14 +56,14 @@ func uninstall(_ *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	// POSIX 删除语义移除正在运行的原生二进制路径）。
 	binaryRemoval, err := removeSelfBinary()
 	if err != nil {
-		return nil, errs.New(errs.CodeStorageUnavailable, "删除 CLI 二进制失败："+err.Error())
+		return nil, errs.New(errs.CodeStorageUnavailable, "Cannot remove CLI binary: "+err.Error())
 	}
 
 	// 3. 二进制路径已经移除，再删配置（默认保留数据）或整目录（--data）。
 	var removed []string
 	if withData {
 		if err := os.RemoveAll(root); err != nil {
-			return nil, errs.New(errs.CodeStorageUnavailable, "删除数据目录失败："+err.Error())
+			return nil, errs.New(errs.CodeStorageUnavailable, "Cannot remove data directory: "+err.Error())
 		}
 		if root != "" {
 			removed = append(removed, root)
@@ -154,14 +154,14 @@ func removeSelfBinary() (binaryRemovalResult, error) {
 	if version.Dist() == "npm" {
 		return binaryRemovalResult{
 			Removed: []string{},
-			Hint:    "npm 安装：请运行 `npm uninstall -g @yoooclaw/cli` 移除二进制",
+			Hint:    "For npm installations, run npm uninstall -g @yoooclaw/cli",
 		}, nil
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return binaryRemovalResult{
 			Removed: []string{},
-			Hint:    "无法定位可执行文件，请手动删除二进制",
+			Hint:    "Cannot locate the executable. Remove the binary manually",
 		}, nil
 	}
 	return removeNativeSelfBinary(exe)

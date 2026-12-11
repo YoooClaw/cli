@@ -64,7 +64,7 @@ func (s *server) handleHealthDataIngest(w http.ResponseWriter, r *http.Request) 
 	}
 	if err != nil {
 		s.logger.Error(fmt.Sprintf("[health-data] requestId=%s write failed: %v", r.Header.Get(relay.InternalRequestIDHeader), err))
-		writeJSON(w, http.StatusInternalServerError, errBody("HEALTH_DATA_WRITE_FAILED", "健康数据保存失败"))
+		writeJSON(w, http.StatusInternalServerError, errBody("HEALTH_DATA_WRITE_FAILED", "Cannot save health data"))
 		return
 	}
 	s.logger.Info(fmt.Sprintf("[health-data] requestId=%s ingested=%d deleted=%d rejected=%d dropped=%d",

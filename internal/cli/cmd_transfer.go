@@ -22,50 +22,50 @@ const maxIssueRows = 50
 func newTransferCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "transfer",
-		Short: "通过 OSS 任务或本地包迁移数据（与 OpenClaw 插件 ntf transfer 互通）",
+		Short: "Transfer data via OSS task or local package (compatible with OpenClaw ntf transfer)",
 	}
 	capabilities := &cobra.Command{
 		Use:   "capabilities",
-		Short: "读取目标端（运行中的 daemon）的迁移能力 🟡",
+		Short: "Read migration capabilities from the running target daemon 🟡",
 		Args:  cobra.NoArgs,
 		RunE:  run(transferCapabilities),
 	}
-	capabilities.Flags().String("out", "", "把能力文件保存到指定路径（交给源端 export --target-capabilities）")
+	capabilities.Flags().String("out", "", "Save capabilities for export --target-capabilities on the source")
 
 	export := &cobra.Command{
 		Use:   "export",
-		Short: "导出数据包；--via oss 上传并返回迁移 taskId 🟢",
+		Short: "Export a package. Use --via oss to upload and return a migration taskId 🟢",
 		Args:  cobra.NoArgs,
 		RunE:  run(transferExport),
 	}
-	export.Flags().String("via", "local", "传输方式：oss 上传到云端，local 保存本地")
-	export.Flags().String("out", "", "新的输出路径（必须不存在）：以 .tar.gz/.tgz 结尾生成单个压缩包，否则生成包目录")
-	export.Flags().Bool("dry-run", false, "只预览，不生成数据包")
-	export.Flags().String("include", "", "逗号分隔：notifications,recordings,web-pages,images（缺省前三类）")
-	export.Flags().String("from", "", "起始时间（含），必须带时区，如 2026-01-01T00:00:00+08:00")
-	export.Flags().String("to", "", "结束时间（不含），必须带时区")
-	export.Flags().Bool("with-audio", false, "包含已下载的录音音频")
-	export.Flags().Bool("with-images", false, "包含图片")
-	export.Flags().Bool("with-html", false, "包含网页原始 HTML 存档")
-	export.Flags().String("target-capabilities", "", "目标端 capabilities 文件，导出前预检兼容性")
+	export.Flags().String("via", "local", "Transfer method: oss uploads to the cloud, local saves locally")
+	export.Flags().String("out", "", "New output path. Use .tar.gz/.tgz for an archive, otherwise a package directory")
+	export.Flags().Bool("dry-run", false, "Preview without creating a package")
+	export.Flags().String("include", "", "Comma-separated: notifications,recordings,web-pages,images (defaults to the first three)")
+	export.Flags().String("from", "", "Inclusive start timestamp with offset, such as 2026-01-01T00:00:00Z")
+	export.Flags().String("to", "", "Exclusive end timestamp with offset")
+	export.Flags().Bool("with-audio", false, "Include downloaded recording audio")
+	export.Flags().Bool("with-images", false, "Include images")
+	export.Flags().Bool("with-html", false, "Include archived HTML")
+	export.Flags().String("target-capabilities", "", "Target capabilities file for compatibility checks before export")
 
 	imp := &cobra.Command{
 		Use:   "import",
-		Short: "--task 自动导入；--file 暂存预览；--local + --plan 执行计划 🟡",
+		Short: "Import via --task, preview with --file, or execute with --local and --plan 🟡",
 		Args:  cobra.NoArgs,
 		RunE:  run(transferImport),
 	}
-	imp.Flags().String("task", "", "迁移 taskId；自动下载、校验、导入；云端包由服务端在 24 小时后自动删除")
-	imp.Flags().String("transfer-id", "", "履约 transferId；仅 --task 可用，需部署配置履约进度接口")
-	imp.Flags().String("file", "", "本地数据包（.tar.gz 压缩包或包目录）；只暂存、校验与预览，不合并")
-	imp.Flags().Bool("dry-run", false, "--task 只下载并预览；--file 本身只预览")
-	imp.Flags().String("local", "", "预览返回的 localTransferId")
-	imp.Flags().String("plan", "", "预览返回的 planId")
-	imp.Flags().Bool("resume", false, "续跑中断或 PARTIAL 的导入")
+	imp.Flags().String("task", "", "Migration taskId to download, validate, and import. Cloud packages expire after 24 hours")
+	imp.Flags().String("transfer-id", "", "Fulfillment transferId (requires --task and a configured progress endpoint)")
+	imp.Flags().String("file", "", "Local .tar.gz or package directory to stage, validate, and preview")
+	imp.Flags().Bool("dry-run", false, "Download and preview --task only; --file always previews")
+	imp.Flags().String("local", "", "localTransferId from the preview")
+	imp.Flags().String("plan", "", "planId from the preview")
+	imp.Flags().Bool("resume", false, "Resume an interrupted or PARTIAL import")
 
-	complete := &cobra.Command{Use: "complete", Short: "重试确认已上传的迁移包", Args: cobra.NoArgs, RunE: run(transferComplete)}
-	complete.Flags().String("task", "", "迁移 taskId")
-	complete.Flags().String("object-key", "", "创建任务时返回的 objectKey")
+	complete := &cobra.Command{Use: "complete", Short: "Retry confirmation of an uploaded migration package", Args: cobra.NoArgs, RunE: run(transferComplete)}
+	complete.Flags().String("task", "", "Migration taskId")
+	complete.Flags().String("object-key", "", "objectKey returned at task creation")
 	c.AddCommand(capabilities, export, imp, complete)
 	return c
 }
@@ -89,8 +89,8 @@ func transferRequest(ctx *clictx.Context, req transfer.Request) (map[string]any,
 	}
 	m, _ := body.(map[string]any)
 	if status == 404 {
-		return nil, errs.New("YOOOCLAW_TRANSFER_UNSUPPORTED", "运行中的 daemon 不支持数据迁移（版本过旧）").
-			WithHint("执行 yoooclaw daemon restart 让 daemon 升级到当前 CLI 版本")
+		return nil, errs.New("YOOOCLAW_TRANSFER_UNSUPPORTED", "Running daemon is too old to support migration").
+			WithHint("Run yoooclaw daemon restart to use the current CLI version")
 	}
 	if status != 200 {
 		if e, ok := m["error"].(map[string]any); ok {
@@ -101,7 +101,7 @@ func transferRequest(ctx *clictx.Context, req transfer.Request) (map[string]any,
 			}
 			return nil, errs.New(code, msg)
 		}
-		return nil, errs.Newf("YOOOCLAW_TRANSFER_FAILED", "daemon 返回 %d", status)
+		return nil, errs.Newf("YOOOCLAW_TRANSFER_FAILED", "Daemon returned %d", status)
 	}
 	return m, nil
 }
@@ -168,20 +168,20 @@ func transferCapabilities(ctx *clictx.Context, cmd *cobra.Command, _ []string) (
 func transferExport(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	via := flagStr(cmd, "via")
 	if via != "local" && via != "oss" {
-		return nil, errs.New(errs.CodeInvalidArgument, "--via 只支持 local 或 oss")
+		return nil, errs.New(errs.CodeInvalidArgument, "--via must be local or oss")
 	}
 	if via == "oss" && flagStr(cmd, "out") != "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "--via oss 自动打包，无需 --out")
+		return nil, errs.New(errs.CodeInvalidArgument, "--via oss packages automatically and does not require --out")
 	}
 	targetFile := flagStr(cmd, "target-capabilities")
 	if targetFile != "" {
 		raw, err := os.ReadFile(targetFile)
 		if err != nil {
-			return nil, errs.New(errs.CodeInvalidArgument, "读取 --target-capabilities 失败："+err.Error())
+			return nil, errs.New(errs.CodeInvalidArgument, "Cannot read --target-capabilities: "+err.Error())
 		}
 		var caps map[string]any
 		if json.Unmarshal(raw, &caps) != nil {
-			return nil, errs.New(errs.CodeInvalidArgument, "--target-capabilities 不是合法 JSON")
+			return nil, errs.New(errs.CodeInvalidArgument, "--target-capabilities must be valid JSON")
 		}
 		if err := transfer.CheckCapabilities(caps); err != nil {
 			return nil, transferError(err)
@@ -208,7 +208,7 @@ func transferExport(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, e
 		out = filepath.Join(dir, "migration.tar.gz")
 	}
 	if !dryRun && out == "" {
-		return nil, errs.New("YOOOCLAW_TRANSFER_OUTPUT_REQUIRED", "需要 --out <新路径，如 ./pkg.tar.gz>，或用 --dry-run 预览")
+		return nil, errs.New("YOOOCLAW_TRANSFER_OUTPUT_REQUIRED", "Provide --out <new path, e.g. ./pkg.tar.gz> or use --dry-run to preview")
 	}
 	output := ""
 	if !dryRun {
@@ -278,27 +278,27 @@ func transferImport(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, e
 	file, local, plan := flagStr(cmd, "file"), flagStr(cmd, "local"), flagStr(cmd, "plan")
 	if task := flagStr(cmd, "task"); task != "" {
 		if file != "" || local != "" || plan != "" || flagBool(cmd, "resume") {
-			return nil, errs.New(errs.CodeInvalidArgument, "--task 不能与 --file、--local、--plan 或 --resume 同用")
+			return nil, errs.New(errs.CodeInvalidArgument, "--task conflicts with --file, --local, --plan, and --resume")
 		}
 		return transferImportTask(ctx, cmd, task)
 	}
 	if flagStr(cmd, "transfer-id") != "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "--transfer-id 只能与 --task 同用")
+		return nil, errs.New(errs.CodeInvalidArgument, "--transfer-id requires --task")
 	}
 	if file != "" && local != "" {
-		return nil, errs.New("YOOOCLAW_TRANSFER_FILE_OR_LOCAL", "--file 与 --local 只能二选一")
+		return nil, errs.New("YOOOCLAW_TRANSFER_FILE_OR_LOCAL", "Choose either --file or --local")
 	}
 	var req transfer.Request
 	if file != "" {
 		// --file 永远只到预览为止；计划属于它自己的 staging 副本，合并走 --local。
 		if plan != "" {
-			return nil, errs.New("YOOOCLAW_TRANSFER_USE_LOCAL_PLAN", "执行计划请用预览返回的 --local 与 --plan")
+			return nil, errs.New("YOOOCLAW_TRANSFER_USE_LOCAL_PLAN", "Use the --local and --plan values from the preview")
 		}
 		abs, _ := filepath.Abs(file)
 		req = transfer.Request{Action: "preview", File: abs}
 	} else {
 		if local == "" || plan == "" || flagBool(cmd, "dry-run") {
-			return nil, errs.New("YOOOCLAW_TRANSFER_LOCAL_AND_PLAN_REQUIRED", "需要 --file <包文件或目录> 预览，或 --local 与 --plan 执行计划")
+			return nil, errs.New("YOOOCLAW_TRANSFER_LOCAL_AND_PLAN_REQUIRED", "Use --file <package or directory> to preview, or --local and --plan to execute")
 		}
 		req = transfer.Request{Action: "import", LocalTransferID: local, PlanID: plan, Resume: flagBool(cmd, "resume")}
 	}
@@ -313,7 +313,7 @@ func transferCloudClient(ctx *clictx.Context) *transfercloud.Client {
 	return transfercloud.New(creds.ResolveAPIKey().Value, cloudHost(ctx))
 }
 func transferTaskResult(receipt *transfercloud.Receipt) map[string]any {
-	return map[string]any{"taskId": receipt.TaskID, "fileSize": int64(receipt.FileSize), "status": receipt.Status, "importPrompt": "帮我导入这份迁移数据：" + receipt.TaskID, "nextCommand": "yoooclaw transfer import --task " + receipt.TaskID}
+	return map[string]any{"taskId": receipt.TaskID, "fileSize": int64(receipt.FileSize), "status": receipt.Status, "importPrompt": "Import this migration package for me: " + receipt.TaskID, "nextCommand": "yoooclaw transfer import --task " + receipt.TaskID}
 }
 func transferComplete(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	reqCtx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
@@ -326,7 +326,7 @@ func transferComplete(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any,
 }
 func transferImportTask(ctx *clictx.Context, cmd *cobra.Command, id string) (any, error) {
 	if !transfercloud.ValidTaskID(id) {
-		return nil, errs.New("YOOOCLAW_TRANSFER_INVALID_TASK", "迁移 taskId 无效")
+		return nil, errs.New("YOOOCLAW_TRANSFER_INVALID_TASK", "Invalid migration taskId")
 	}
 	cloud := transferCloudClient(ctx)
 	if err := cloud.CheckAuth(); err != nil {
@@ -339,7 +339,7 @@ func transferImportTask(ctx *clictx.Context, cmd *cobra.Command, id string) (any
 			var e error
 			o.Interval, e = time.ParseDuration(raw)
 			if e != nil {
-				return nil, errs.New(errs.CodeInvalidArgument, "YOOOCLAW_TRANSFER_PROGRESS_INTERVAL 无效")
+				return nil, errs.New(errs.CodeInvalidArgument, "Invalid YOOOCLAW_TRANSFER_PROGRESS_INTERVAL")
 			}
 		}
 		if e := cloud.ValidateProgress(o); e != nil {
@@ -360,7 +360,7 @@ func transferImportTask(ctx *clictx.Context, cmd *cobra.Command, id string) (any
 		}
 	}
 	if !supported {
-		return nil, errs.New("YOOOCLAW_TRANSFER_UNSUPPORTED", "运行中的 daemon 不支持云端迁移，请执行 yoooclaw daemon restart")
+		return nil, errs.New("YOOOCLAW_TRANSFER_UNSUPPORTED", "Running daemon does not support cloud migration. Run yoooclaw daemon restart")
 	}
 	dir, err := os.MkdirTemp("", "yoooclaw-import-*")
 	if err != nil {
@@ -396,7 +396,7 @@ func transferImportTask(ctx *clictx.Context, cmd *cobra.Command, id string) (any
 	local, _ := preview["localTransferId"].(string)
 	plan, _ := preview["planId"].(string)
 	if local == "" || plan == "" {
-		return nil, errs.New("YOOOCLAW_TRANSFER_PLAN_REQUIRED", "daemon 未返回有效的导入计划")
+		return nil, errs.New("YOOOCLAW_TRANSFER_PLAN_REQUIRED", "Daemon did not return a valid import plan")
 	}
 	result, err := transferRequest(ctx, transfer.Request{Action: "import", LocalTransferID: local, PlanID: plan})
 	if err != nil {

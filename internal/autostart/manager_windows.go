@@ -34,7 +34,7 @@ func newPlatformManager(root string) Manager {
 func (m *platformManager) Available() error {
 	out, err := taskSchedulerCOM("available")
 	if err != nil {
-		return fmt.Errorf("%w: Windows Task Scheduler COM 不可用: %s", ErrUnavailable, commandError(out, err))
+		return fmt.Errorf("%w: Windows Task Scheduler COM unavailable: %s", ErrUnavailable, commandError(out, err))
 	}
 	return nil
 }
@@ -42,7 +42,7 @@ func (m *platformManager) Available() error {
 var taskSchedulerCOM = func(action string, args ...string) ([]byte, error) {
 	script, ok := taskSchedulerScripts[action]
 	if !ok {
-		return nil, fmt.Errorf("未知 Task Scheduler COM 操作: %s", action)
+		return nil, fmt.Errorf("Unknown Task Scheduler COM operation: %s", action)
 	}
 	payload, err := json.Marshal(args)
 	if err != nil {
@@ -106,7 +106,7 @@ func (m *platformManager) Status() (Status, error) {
 	folder, name := m.folderAndName()
 	out, err := taskSchedulerCOM("status", folder, name)
 	if err != nil {
-		return status, fmt.Errorf("查询计划任务失败: %s", commandError(out, err))
+		return status, fmt.Errorf("Scheduled task query failed: %s", commandError(out, err))
 	}
 	value := strings.TrimSpace(string(out))
 	if value == "missing" {
@@ -114,7 +114,7 @@ func (m *platformManager) Status() (Status, error) {
 	}
 	state, err := strconv.Atoi(value)
 	if err != nil {
-		return status, fmt.Errorf("解析计划任务状态失败: %q", value)
+		return status, fmt.Errorf("Cannot parse scheduled task status: %q", value)
 	}
 	status.Installed, status.Loaded = true, true
 	status.Running = state == windowsTaskStateRunning
@@ -153,11 +153,11 @@ func hiddenLauncherVBS(spec Spec) string {
 func currentUserSID() (string, error) {
 	out, err := taskSchedulerCOM("identity")
 	if err != nil {
-		return "", fmt.Errorf("查询当前用户 SID 失败: %s", commandError(out, err))
+		return "", fmt.Errorf("Cannot query current user SID: %s", commandError(out, err))
 	}
 	sid := strings.TrimSpace(string(out))
 	if !strings.HasPrefix(sid, "S-1-") {
-		return "", fmt.Errorf("WindowsIdentity 未返回当前用户 SID: %q", sid)
+		return "", fmt.Errorf("WindowsIdentity returned no current user SID: %q", sid)
 	}
 	return sid, nil
 }
@@ -169,7 +169,7 @@ func (m *platformManager) Install(spec Spec) error {
 	}
 	launcher := m.launcherPath()
 	if err := fsutil.WriteAtomic(launcher, []byte(hiddenLauncherVBS(spec)), fsutil.ConfigFileMode); err != nil {
-		return fmt.Errorf("写入 Windows daemon 隐藏启动器失败: %w", err)
+		return fmt.Errorf("Cannot write hidden Windows daemon launcher: %w", err)
 	}
 	tmp, err := os.CreateTemp("", "yoooclaw-task-*.xml")
 	if err != nil {
@@ -190,11 +190,11 @@ func (m *platformManager) Install(spec Spec) error {
 	if err != nil {
 		if spec.RepairPermissions && m.task == `\YoooClaw\yoooclaw-daemon` && strings.Contains(strings.ToLower(string(out)), "0x80070005") {
 			if repairErr := repairLegacyTask(spec.RootDir, spec.Executable, taskXML(spec, userSID, launcher)); repairErr != nil {
-				return fmt.Errorf("旧任务迁移未完成：%w（原注册错误：%s）", repairErr, commandError(out, err))
+				return fmt.Errorf("Legacy task migration incomplete: %w (original registration error: %s)", repairErr, commandError(out, err))
 			}
 			return nil
 		}
-		return fmt.Errorf("创建计划任务失败: %s", commandError(out, err))
+		return fmt.Errorf("Cannot create scheduled task: %s", commandError(out, err))
 	}
 	return nil
 }
@@ -219,7 +219,7 @@ func (m *platformManager) Start() error {
 	folder, name := m.folderAndName()
 	out, err := taskSchedulerCOM("start", folder, name)
 	if err != nil {
-		return fmt.Errorf("启动计划任务失败: %s", commandError(out, err))
+		return fmt.Errorf("Cannot start scheduled task: %s", commandError(out, err))
 	}
 	return nil
 }
@@ -240,12 +240,12 @@ func (m *platformManager) Stop() error {
 		return nil
 	}
 	if stopErr != nil {
-		return fmt.Errorf("停止计划任务失败: %s", commandError(out, stopErr))
+		return fmt.Errorf("Cannot stop scheduled task: %s", commandError(out, stopErr))
 	}
 	if statusErr != nil {
-		return fmt.Errorf("停止计划任务后无法确认状态: %w", statusErr)
+		return fmt.Errorf("Cannot verify status after stopping scheduled task: %w", statusErr)
 	}
-	return fmt.Errorf("停止计划任务后任务仍在运行: %s", m.task)
+	return fmt.Errorf("Scheduled task still running after stop: %s", m.task)
 }
 func (m *platformManager) Restart() error {
 	if err := m.Stop(); err != nil {
@@ -266,17 +266,17 @@ func (m *platformManager) Uninstall() error {
 		out, deleteErr := taskSchedulerCOM("delete", folder, name)
 		after, statusErr := m.Status()
 		if statusErr != nil {
-			return fmt.Errorf("删除计划任务后无法确认状态: %w", statusErr)
+			return fmt.Errorf("Cannot verify status after deleting scheduled task: %w", statusErr)
 		}
 		if after.Installed {
 			if deleteErr != nil {
-				return fmt.Errorf("删除计划任务失败: %s", commandError(out, deleteErr))
+				return fmt.Errorf("Cannot delete scheduled task: %s", commandError(out, deleteErr))
 			}
-			return fmt.Errorf("删除计划任务后任务仍存在: %s", m.task)
+			return fmt.Errorf("Scheduled task still exists after deletion: %s", m.task)
 		}
 	}
 	if err := os.Remove(m.launcherPath()); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("删除 Windows daemon 隐藏启动器失败: %w", err)
+		return fmt.Errorf("Cannot remove hidden Windows daemon launcher: %w", err)
 	}
 	return nil
 }

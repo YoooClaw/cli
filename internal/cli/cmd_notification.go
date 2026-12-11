@@ -18,15 +18,15 @@ func addQueryFlags(cmd *cobra.Command) { addQueryFlagsWithLimit(cmd, "100") }
 
 func addQueryFlagsWithLimit(cmd *cobra.Command, defaultLimit string) {
 	f := cmd.Flags()
-	f.String("from", "", "开始时间，如 2026-03-01T09:00:00+08:00")
-	f.String("to", "", "结束时间")
+	f.String("from", "", "Start timestamp including offset, such as 2026-03-01T09:00:00Z")
+	f.String("to", "", "End timestamp")
 	addLastDaysFlag(cmd)
-	f.String("app", "", "按应用过滤（支持中英文别名）")
-	f.String("sender", "", "按发送人/标题过滤")
-	f.String("conversation-type", "", "会话类型 group|private")
-	f.String("keyword", "", "在标题/内容/发送人/会话名中搜索")
-	f.String("client", "", "按 clientLabel 过滤；all 为全部")
-	f.String("limit", defaultLimit, "最大返回条数")
+	f.String("app", "", "Filter by app (English and Chinese aliases supported)")
+	f.String("sender", "", "Filter by sender or title")
+	f.String("conversation-type", "", "Conversation type: group|private")
+	f.String("keyword", "", "Search titles, content, senders, and conversation names")
+	f.String("client", "", "Filter by clientLabel (all includes every client)")
+	f.String("limit", defaultLimit, "Maximum results")
 }
 
 func rawQueryFromCmd(cmd *cobra.Command) (notif.RawQueryOpts, error) {
@@ -42,32 +42,32 @@ func rawQueryFromCmd(cmd *cobra.Command) (notif.RawQueryOpts, error) {
 }
 
 func newNotificationCmd() *cobra.Command {
-	c := &cobra.Command{Use: "notification", Short: "通知查询 🟢"}
+	c := &cobra.Command{Use: "notification", Short: "Query notifications 🟢"}
 
-	search := &cobra.Command{Use: "search", Short: "按筛选条件查询通知，时间倒序", Args: cobra.NoArgs, RunE: run(notificationSearch)}
+	search := &cobra.Command{Use: "search", Short: "Search notifications, newest first", Args: cobra.NoArgs, RunE: run(notificationSearch)}
 	addQueryFlags(search)
 
-	summary := &cobra.Command{Use: "summary", Short: "聚合统计 + 样例摘要，供 Agent 总结", Args: cobra.NoArgs, RunE: run(notificationSummary)}
+	summary := &cobra.Command{Use: "summary", Short: "Aggregate notifications and sample recent entries for summarization", Args: cobra.NoArgs, RunE: run(notificationSummary)}
 	addQueryFlags(summary)
-	summary.Flags().String("sample", "30", "返回最近样例条数")
-	summary.Flags().String("top", "10", "聚合榜单条数")
+	summary.Flags().String("sample", "30", "Number of recent samples")
+	summary.Flags().String("top", "10", "Number of ranked entries")
 
-	stats := &cobra.Command{Use: "stats", Short: "按维度聚合统计", Args: cobra.NoArgs, RunE: run(notificationStats)}
-	stats.Flags().String("from", "", "YYYY-MM-DD 或 ISO 8601，默认 7 天前")
-	stats.Flags().String("to", "", "YYYY-MM-DD 或 ISO 8601，默认今天")
+	stats := &cobra.Command{Use: "stats", Short: "Aggregate by dimension", Args: cobra.NoArgs, RunE: run(notificationStats)}
+	stats.Flags().String("from", "", "YYYY-MM-DD or ISO 8601 (defaults to seven days ago)")
+	stats.Flags().String("to", "", "YYYY-MM-DD or ISO 8601 (defaults to today)")
 	addLastDaysFlag(stats)
-	stats.Flags().String("app", "", "仅统计指定应用")
-	stats.Flags().String("sender", "", "仅统计指定发送人/标题")
-	stats.Flags().String("client", "", "按 clientLabel 过滤；all 为全部")
+	stats.Flags().String("app", "", "Include only this app")
+	stats.Flags().String("sender", "", "Include only this sender or title")
+	stats.Flags().String("client", "", "Filter by clientLabel (all includes every client)")
 	stats.Flags().String("dim", "all", "date|app|sender|hour|client|all")
 
-	storagePath := &cobra.Command{Use: "storage-path", Short: "打印 notifications 目录绝对路径", Args: cobra.NoArgs, RunE: run(notificationStoragePath)}
+	storagePath := &cobra.Command{Use: "storage-path", Short: "Print the absolute notifications directory", Args: cobra.NoArgs, RunE: run(notificationStoragePath)}
 
-	today := &cobra.Command{Use: "+today", Short: "今日通知摘要", Args: cobra.NoArgs, RunE: run(notificationToday)}
-	today.Flags().String("client", "", "按 clientLabel 过滤；all 为全部")
-	recent := &cobra.Command{Use: "+recent", Short: "最近 1 小时通知", Args: cobra.NoArgs, RunE: run(notificationRecent)}
-	recent.Flags().String("client", "", "按 clientLabel 过滤；all 为全部")
-	unread := &cobra.Command{Use: "+unread", Short: "（预留）未读通知", Args: cobra.NoArgs, RunE: run(notificationUnread)}
+	today := &cobra.Command{Use: "+today", Short: "Show today's notifications", Args: cobra.NoArgs, RunE: run(notificationToday)}
+	today.Flags().String("client", "", "Filter by clientLabel (all includes every client)")
+	recent := &cobra.Command{Use: "+recent", Short: "Show notifications from the last hour", Args: cobra.NoArgs, RunE: run(notificationRecent)}
+	recent.Flags().String("client", "", "Filter by clientLabel (all includes every client)")
+	unread := &cobra.Command{Use: "+unread", Short: "Reserved: unread notifications", Args: cobra.NoArgs, RunE: run(notificationUnread)}
 
 	c.AddCommand(search, summary, newSummaryJobCmd(), stats, storagePath, today, recent, unread)
 	return c
@@ -103,7 +103,7 @@ func notificationSummary(ctx *clictx.Context, cmd *cobra.Command, _ []string) (a
 	if cmd.Flags().Changed("limit") {
 		n, err := strconv.Atoi(limitRaw)
 		if err != nil || n <= 0 {
-			return nil, errs.New(errs.CodeInvalidArgument, "--limit 必须是大于 0 的整数")
+			return nil, errs.New(errs.CodeInvalidArgument, "--limit must be a positive integer")
 		}
 		opts.Limit = n
 	}
@@ -138,7 +138,7 @@ func notificationStats(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any
 		return nil, err
 	}
 	if from.StartTs.After(to.EndTs) {
-		return nil, errs.New(errs.CodeInvalidArgument, "--from 不能晚于 --to")
+		return nil, errs.New(errs.CodeInvalidArgument, "--from must not be later than --to")
 	}
 	dim := flagStr(cmd, "dim")
 	if dim == "" {
@@ -146,7 +146,7 @@ func notificationStats(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any
 	}
 	allowed := map[string]bool{"date": true, "app": true, "sender": true, "hour": true, "client": true, "all": true}
 	if !allowed[dim] {
-		return nil, errs.New(errs.CodeInvalidArgument, "--dim 只能是 date|app|sender|hour|client|all")
+		return nil, errs.New(errs.CodeInvalidArgument, "--dim must be date|app|sender|hour|client|all")
 	}
 	opts := notif.QueryOptions{
 		App: flagStr(cmd, "app"), Sender: flagStr(cmd, "sender"), Client: flagStr(cmd, "client"),
@@ -181,12 +181,13 @@ func notificationStoragePath(ctx *clictx.Context, _ *cobra.Command, _ []string) 
 }
 
 func notificationToday(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
-	day := localToday()
-	tz := localTZOffset()
-	raw := notif.RawQueryOpts{From: day + "T00:00:00" + tz, To: day + "T23:59:59" + tz, Client: flagStr(cmd, "client"), Limit: ""}
-	opts, err := notif.BuildQueryOptions(raw, maxLimit)
-	if err != nil {
-		return nil, err
+	now := contextQueryNow().In(time.Local)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	end := start.AddDate(0, 0, 1)
+	opts := notif.QueryOptions{
+		FromTs: &start, ToTs: &end, ToExclusive: true, Limit: maxLimit,
+		FromDateKey: start.Format(time.DateOnly), ToDateKey: start.Format(time.DateOnly),
+		Client: flagStr(cmd, "client"),
 	}
 	return toAnySlice(notif.Query(ctx.Paths.Notifications, opts)), nil
 }
@@ -201,7 +202,7 @@ func notificationRecent(ctx *clictx.Context, cmd *cobra.Command, _ []string) (an
 }
 
 func notificationUnread(_ *clictx.Context, _ *cobra.Command, _ []string) (any, error) {
-	return nil, errs.New(errs.CodeNotImplemented, "+unread 预留：需要先落地通知的已读状态模型")
+	return nil, errs.New(errs.CodeNotImplemented, "+unread is reserved until notification read status is supported")
 }
 
 // ── helpers ──
@@ -253,15 +254,3 @@ func atoiDefault(s string, def int) int {
 
 func localToday() string        { return time.Now().Format("2006-01-02") }
 func localDaysAgo(n int) string { return time.Now().AddDate(0, 0, -n).Format("2006-01-02") }
-
-func localTZOffset() string {
-	_, offset := time.Now().Zone()
-	sign := "+"
-	if offset < 0 {
-		sign = "-"
-		offset = -offset
-	}
-	hh := offset / 3600
-	mm := (offset % 3600) / 60
-	return fmt.Sprintf("%s%02d:%02d", sign, hh, mm)
-}

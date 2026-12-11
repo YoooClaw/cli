@@ -107,14 +107,14 @@ func (n *NotificationsClient) Stats(ctx context.Context, opts StatsOpts) (StatsR
 		return StatsResult{}, err
 	}
 	if from.StartTs.After(to.EndTs) {
-		return StatsResult{}, newInvalidArg("from 不能晚于 to")
+		return StatsResult{}, newInvalidArg("from must not be later than to")
 	}
 	dim := opts.Dim
 	if dim == "" {
 		dim = "all"
 	}
 	if !statsDims[dim] {
-		return StatsResult{}, newInvalidArg("dim 只能是 date|app|sender|hour|client|all")
+		return StatsResult{}, newInvalidArg("dim must be date|app|sender|hour|client|all")
 	}
 	qo := notif.QueryOptions{
 		App: opts.App, Sender: opts.Sender, Client: opts.Client,

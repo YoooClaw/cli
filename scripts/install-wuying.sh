@@ -55,35 +55,35 @@ usage() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --api-key)
-      API_KEY="${2:?--api-key 需要值}"
-      [ -n "$(printf '%s' "$API_KEY" | tr -d '[:space:]')" ] || err "--api-key 不能为空"
+      API_KEY="${2:?--api-key requires a value}"
+      [ -n "$(printf '%s' "$API_KEY" | tr -d '[:space:]')" ] || err "--api-key cannot be empty"
       shift 2 ;;
-    --skill) SKILL_AGENT="${2:?--skill 需要值}"; shift 2 ;;
-    --version) VERSION="${2:?--version 需要值}"; shift 2 ;;
-    --beta) err "beta 版必须显式指定版本号，例如 --version 0.10.0-beta.3" ;;
-    --dir) INSTALL_DIR="${2:?--dir 需要值}"; shift 2 ;;
+    --skill) SKILL_AGENT="${2:?--skill requires a value}"; shift 2 ;;
+    --version) VERSION="${2:?--version requires a value}"; shift 2 ;;
+    --beta) err "Specify beta versions explicitly, e.g. --version 0.10.0-beta.3" ;;
+    --dir) INSTALL_DIR="${2:?--dir requires a value}"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --modify-path) MODIFY_PATH=1; shift ;;
     --no-modify-path) MODIFY_PATH=0; shift ;;
-    --profile) PROFILE="${2:?--profile 需要值}"; shift 2 ;;
-    --env) CLOUD_ENV="${2:?--env 需要值}"; shift 2 ;;
+    --profile) PROFILE="${2:?--profile requires a value}"; shift 2 ;;
+    --env) CLOUD_ENV="${2:?--env requires a value}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
-    *) err "未知参数: $1" ;;
+    *) err "Unknown argument: $1" ;;
   esac
 done
 
-[ -n "$(printf '%s' "$SKILL_AGENT" | tr -d '[:space:]')" ] || err "--skill 必填且不能为空（例如 claude 或 codex）"
-[ -n "$(printf '%s' "$PROFILE" | tr -d '[:space:]')" ] || err "--profile 不能为空"
+[ -n "$(printf '%s' "$SKILL_AGENT" | tr -d '[:space:]')" ] || err "--skill requires an agent such as claude or codex"
+[ -n "$(printf '%s' "$PROFILE" | tr -d '[:space:]')" ] || err "--profile cannot be empty"
 case "$CLOUD_ENV" in
   development) CLOUD_HOST="openclaw-service-dev.yoooclaw.com" ;;
   test) CLOUD_HOST="openclaw-service-test.yoooclaw.com" ;;
   production) CLOUD_HOST="openclaw-service.yoooclaw.com" ;;
-  *) err "--env 仅支持 development、test 或 production" ;;
+  *) err "--env must be development, test, or production" ;;
 esac
 PHONE_NOTIFICATIONS_ENV="$CLOUD_ENV"
 export PHONE_NOTIFICATIONS_ENV
 
-command -v curl >/dev/null 2>&1 || err "缺少依赖: curl"
+command -v curl >/dev/null 2>&1 || err "Missing dependency: curl"
 
 configure_user_service_env() {
   [ "$(uname -s)" = "Linux" ] || return 0
@@ -142,12 +142,12 @@ repair_old_user_unit() {
   unit_file="$unit_dir/yoooclaw-daemon.service"
   if systemctl --user show-environment >/dev/null 2>&1; then
     [ ! -e "$unit_file" ] || return 1
-    warn "旧版自启单元文件已不存在，重新加载 systemd 用户配置"
+    warn "Previous autostart unit missing. Reloading systemd user configuration"
     systemctl --user daemon-reload
     return
   fi
   [ -e "$unit_file" ] || return 1
-  warn "systemd 用户总线不可用，直接移除旧版自启单元 $unit_file"
+  warn "User systemd bus unavailable. Removing previous unit $unit_file"
   rm -f "$unit_dir"/*.wants/yoooclaw-daemon.service "$unit_file"
 }
 
@@ -167,18 +167,18 @@ stop_broken_cli_service() {
     [ -e "$lock_file" ] || continue
     flock -n "$lock_file" true || return 1
   done
-  warn "旧 CLI 无法停服务，已确认标准服务停止且运行锁未占用，继续覆盖修复"
+  warn "Old CLI could not stop service. Confirmed service stopped and lock free; continuing repair"
 }
 
 # Stop an older managed/detached installation before replacing its executable.
 # Otherwise the generic installer may restore that runtime mid-upgrade and the
 # WUYING owner handoff sees its Relay lock as a foreign owner.
 if [ -x "$CLI" ]; then
-  info "停止旧版 daemon/autostart…"
+  info "Stopping previous daemon and autostart…"
   if ! "$CLI" --profile "$PROFILE" daemon autostart disable; then
     if ! repair_old_user_unit || ! "$CLI" --profile "$PROFILE" daemon autostart disable; then
       if ! stop_broken_cli_service; then
-        err "无法停止旧版 daemon/autostart；未覆盖正在使用的 CLI"
+        err "Cannot stop previous daemon/autostart. Active CLI preserved"
       fi
     fi
   fi
@@ -203,7 +203,7 @@ else
   BASE_INSTALLER_URL="https://raw.githubusercontent.com/YoooClaw/cli/master/scripts/install.sh"
 fi
 
-info "下载 YoooClaw CLI 基础安装器…"
+info "Downloading YoooClaw CLI base installer…"
 curl -fsSL -o "$TMP/install.sh" "$BASE_INSTALLER_URL"
 
 set -- "$TMP/install.sh"
@@ -221,7 +221,7 @@ else
 fi
 sh "$@"
 
-[ -x "$CLI" ] || err "yoooclaw 不可执行: $CLI"
+[ -x "$CLI" ] || err "CLI is not executable: $CLI"
 
 yc() {
   "$CLI" --profile "$PROFILE" "$@"
@@ -240,23 +240,23 @@ wait_for_daemon() {
 }
 
 if [ -n "$API_KEY" ]; then
-  info "写入 account API key…"
+  info "Saving account API key…"
   printf '%s\n' "$API_KEY" | yc auth set-api-key -
   API_KEY=""
 else
-  info "未传入 --api-key，保留现有认证"
+  info "No --api-key provided. Keeping existing credentials"
 fi
 
 if yc --format json config show >/dev/null 2>&1; then
-  info "profile ${PROFILE} 已初始化，保留现有配置"
+  info "Profile ${PROFILE} already initialized. Keeping configuration"
 else
-  info "初始化 profile ${PROFILE}…"
+  info "Initializing profile ${PROFILE}…"
   printf '{}\n' > "$TMP/config.json"
   yc config init --non-interactive --from-file "$TMP/config.json" \
     --no-start --no-autostart
 fi
 
-info "持久化云端环境: ${CLOUD_ENV}…"
+info "Saving cloud environment ${CLOUD_ENV}…"
 yc config set cloud.host "$CLOUD_HOST"
 yc config set relay.url "wss://${CLOUD_HOST}/message/messages/ws/plugin"
 
@@ -265,12 +265,12 @@ yc config set relay.url "wss://${CLOUD_HOST}/message/messages/ws/plugin"
 if ! key_check=$(yc --format json lightrule list 2>&1); then
   case "$key_check" in
     *'"code":"401"'*)
-      warn "API key 未通过 ${CLOUD_ENV} 环境校验，Relay 将无法连接；请用 --env 指定 key 所属环境，或用 --api-key 传入 ${CLOUD_ENV} 的 key"
+      warn "API key failed validation for ${CLOUD_ENV}. Relay cannot connect. Select the key's environment with --env or supply its ${CLOUD_ENV} key with --api-key"
       ;;
   esac
 fi
 
-info "安装 ${SKILL_AGENT} 宿主的 Agent Skills…"
+info "Installing skills for ${SKILL_AGENT}…"
 skill_args=""
 [ "$FORCE" -eq 1 ] && skill_args="--force"
 if [ -n "$skill_args" ]; then
@@ -287,7 +287,7 @@ configure_skill_command() {
     claude) skill_root="$HOME/.claude/skills" ;;
     codex) skill_root="${CODEX_HOME:-$HOME/.codex}/skills" ;;
     *)
-      warn "未知宿主 $SKILL_AGENT 的 Skill 目录；请在该宿主中配置完整 CLI 路径: $CLI"
+      warn "Unknown skill directory for $SKILL_AGENT. Configure this absolute CLI path in the host: $CLI"
       return
       ;;
   esac
@@ -296,15 +296,15 @@ configure_skill_command() {
   quoted_profile=$(printf '%s' "$PROFILE" | sed "s/'/'\\\\''/g")
   cat > "$TMP/skill-command.md" <<EOF
 <!-- yoooclaw-wuying-command:start -->
-## 无影环境命令调用
+## WUYING command invocation
 
-本机 CLI 已安装。执行本 Skill 及 references 中的所有命令时，必须将开头的 yoooclaw 或 yc 替换为以下完整命令前缀（保留后续子命令和参数）：
+For every yoooclaw or yc command in this skill and its references, use the following absolute command prefix followed by the original subcommand and arguments:
 
 ~~~sh
 '$quoted_cli' --profile '$quoted_profile'
 ~~~
 
-不要直接执行裸命令 yoooclaw / yc，也不要依赖 alias、PATH 或 shell 启动文件。Agent 的非交互式 shell 可能不读取 .profile / .bashrc。
+Use this prefix directly. Non-interactive agent shells may skip aliases, PATH configuration, .profile and .bashrc.
 <!-- yoooclaw-wuying-command:end -->
 EOF
   skill_count=0
@@ -327,56 +327,56 @@ EOF
     skill_count=$((skill_count + 1))
   done
   if [ "$skill_count" -gt 0 ]; then
-    info "已为 $skill_count 个 Skill 配置完整 CLI 路径和 profile；Agent 无需依赖 PATH"
+    info "Configured absolute CLI path and profile in $skill_count skills"
   else
-    warn "未找到可配置的 YoooClaw Skill: ${skill_root}；请使用完整 CLI 路径: $CLI"
+    warn "No configurable YoooClaw skill found under ${skill_root}. Use the absolute CLI path: $CLI"
   fi
 }
 
 configure_skill_command
 
-info "停止并清理旧 daemon/autostart…"
+info "Stopping previous daemon and cleaning up autostart…"
 if ! yc daemon autostart disable; then
-  err "无法清理旧 daemon/autostart；为避免双 Relay owner，安装已安全中止"
+  err "Cannot clean up previous daemon/autostart. Installation stopped to prevent duplicate Relay ownership"
 fi
 
-info "切换到 standalone CLI owner…"
+info "Switching to standalone CLI ownership…"
 if ! yc owner activate cli --no-start; then
-  err "standalone CLI owner 交接失败；请根据上方原始诊断处理"
+  err "Standalone CLI handoff failed. Check the diagnostic above"
 fi
 
-info "启动 daemon 并配置登录自启…"
+info "Starting daemon and configuring login startup…"
 if yc daemon autostart enable; then
-  info "daemon 已启动，并已启用登录自启"
+  info "Daemon started with login startup enabled"
 elif wait_for_daemon 10; then
-  warn "autostart 命令返回失败，但 daemon 已确认运行；保留当前托管状态"
+  warn "Autostart reported failure but daemon is running. Current service retained"
 else
-  warn "当前环境无法可靠配置用户级自启，正在回滚并改用 detached daemon"
+  warn "User autostart unavailable. Rolling back and starting a detached daemon"
   if ! yc daemon autostart disable; then
-    err "autostart 失败后无法完成回滚；未继续启动第二个 daemon"
+    err "Autostart rollback incomplete. No second daemon started"
   fi
   if yc daemon start; then
-    info "daemon 已以 detached 模式启动"
+    info "Detached daemon started"
   elif wait_for_daemon 5; then
-    warn "daemon start 返回失败，但已确认 daemon 正在运行"
+    warn "Start reported failure but daemon is running"
   else
-    err "daemon 启动失败；请运行: $CLI --profile $PROFILE daemon logs"
+    err "Daemon startup failed. Run $CLI --profile $PROFILE daemon logs"
   fi
 fi
 
 if ! wait_for_daemon 5; then
-  err "安装完成，但 daemon 状态检查失败；请运行: $CLI --profile $PROFILE daemon logs"
+  err "Installation complete but daemon health check failed. Run $CLI --profile $PROFILE daemon logs"
 fi
 yc daemon status --format json
 
-info "无影云电脑初始化完成"
+info "WUYING desktop setup complete"
 info "CLI: $CLI"
 info "profile: $PROFILE"
 info "Skill host: $SKILL_AGENT"
 info "Cloud environment: $CLOUD_ENV"
-info "已打开的 Agent 会话请重新加载 Skills 或新建会话，以读取本机命令配置"
+info "Reload skills or start a new agent session to read the local command configuration"
 
 case ":${PATH:-}:" in
   *:"${CLI%/*}":*) ;;
-  *) warn "当前 PATH 不含 ${CLI%/*}；请使用完整路径 ${CLI}，或在 Agent runner 启动环境中配置 PATH 后重启对应进程；--modify-path 仅配置 shell 启动文件" ;;
+  *) warn "Current PATH omits ${CLI%/*}. Use $CLI or set PATH in the agent runner and restart it. --modify-path applies only to shell startup files" ;;
 esac

@@ -20,7 +20,7 @@ func Migrate(root, executable, replacement string) (resultErr error) {
 		diagnostics.Write(root, "info", "autostart.legacy_migration_result", map[string]any{"ok": resultErr == nil, "error": diagnostics.SafeError(resultErr)})
 	}()
 	if windows.GetCurrentProcessToken().IsElevated() {
-		return fmt.Errorf("请以原用户普通权限执行迁移")
+		return fmt.Errorf("Run migration as the original user with standard privileges")
 	}
 	sid, err := CurrentSID()
 	if err != nil {
@@ -31,11 +31,11 @@ func Migrate(root, executable, replacement string) (resultErr error) {
 		return err
 	}
 	if !strings.EqualFold(filepath.Clean(root), filepath.Join(profile, ".yoooclaw")) {
-		return fmt.Errorf("自定义数据目录不自动修复权限")
+		return fmt.Errorf("Automatic permission repair excludes custom data directories")
 	}
 	expected := filepath.Join(profile, "AppData", "Local", "YoooClaw", "bin", "yoooclaw.exe")
 	if !strings.EqualFold(filepath.Clean(executable), expected) {
-		return fmt.Errorf("非标准原生 CLI 路径，不自动提权")
+		return fmt.Errorf("Nonstandard native CLI path. Skipping elevation")
 	}
 	s, err := Open()
 	if err != nil {
@@ -72,8 +72,8 @@ func Migrate(root, executable, replacement string) (resultErr error) {
 		return err
 	}
 	// This is an authorization request, not a bypass of a host program policy.
-	if message("旧 YoooClaw 任务拒绝更新。是否请求管理员授权，仅修复该任务的访问权限？不会修改文件夹权限、密钥或用户数据。\n备份："+backup, 0x24) != 6 {
-		return fmt.Errorf("用户取消权限修复；备份：%s", backup)
+	if message("Legacy YoooClaw task denied the update. Request administrator authorization to repair this task's permissions only? Folder permissions, credentials, and user data are preserved.\nBackup: "+backup, 0x24) != 6 {
+		return fmt.Errorf("Permission repair cancelled. Backup: %s", backup)
 	}
 	diagnostics.Write(root, "info", "autostart.task_permission_authorization_requested", nil)
 	if err = Elevate(executable, "daemon", "autostart", "repair-task-permissions", sid); err != nil {
@@ -81,7 +81,7 @@ func Migrate(root, executable, replacement string) (resultErr error) {
 	}
 	diagnostics.Write(root, "info", "autostart.task_permission_repair_completed", map[string]any{"folderPermissionsChanged": false})
 	if err = register(); err != nil {
-		return fmt.Errorf("权限修复后更新仍失败，不扩大权限：%w", err)
+		return fmt.Errorf("Task update still failed after permission repair: %w", err)
 	}
 	return nil
 }

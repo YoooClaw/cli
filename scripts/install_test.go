@@ -150,11 +150,11 @@ esac
 			if strings.Contains(logText, "api.github.com") || strings.Contains(logText, "tag_name") {
 				t.Fatalf("raw JSON leaked into download URL:\n%s", logText)
 			}
-			activated := strings.Contains(string(output), "切换 Relay owner 到 standalone CLI")
+			activated := strings.Contains(string(output), "Switching Relay ownership to standalone CLI")
 			if activated != tc.wantActivated {
 				t.Fatalf("owner activation = %v, want %v:\n%s", activated, tc.wantActivated, output)
 			}
-			if !tc.wantActivated && !strings.Contains(string(output), "已保留当前 Relay owner") {
+			if !tc.wantActivated && !strings.Contains(string(output), "Current Relay owner retained") {
 				t.Fatalf("installer did not preserve owner by default:\n%s", output)
 			}
 			zshrc, err := os.ReadFile(filepath.Join(root, ".zshrc"))
@@ -186,7 +186,7 @@ func TestInstallersRejectBetaChannelFlag(t *testing.T) {
 			if err == nil {
 				t.Fatalf("%s unexpectedly accepted --beta:\n%s", script, output)
 			}
-			if !strings.Contains(string(output), "beta 版必须显式指定版本号") {
+			if !strings.Contains(string(output), "Specify beta versions explicitly") {
 				t.Fatalf("%s did not explain how to install a prerelease:\n%s", script, output)
 			}
 		})
@@ -243,13 +243,13 @@ exit 2
 			if err != nil {
 				t.Fatalf("install failed: %v\n%s", err, output)
 			}
-			want := "安装时继承的 PATH 找不到 yoooclaw"
+			want := "Installer PATH cannot resolve yoooclaw"
 			if mode == "present" {
-				want = "安装时继承的 PATH 可找到本次安装"
+				want = "Installer PATH resolves this installation"
 			} else if mode == "shadowed" {
-				want = "安装时继承的 PATH 优先找到其他 yoooclaw"
+				want = "Installer PATH resolves another yoooclaw first"
 			}
-			for _, message := range []string{want, "二进制验证通过:", "Agent runner/服务启动环境中配置 PATH"} {
+			for _, message := range []string{want, "Binary verified:", "Configure PATH in the agent runner", "Run by absolute path: "} {
 				if !strings.Contains(string(output), message) {
 					t.Fatalf("missing %q:\n%s", message, output)
 				}
@@ -264,7 +264,7 @@ exit 2
 			}
 			// The printed fallback must work verbatim, including special characters.
 			for _, line := range strings.Split(string(output), "\n") {
-				if _, command, ok := strings.Cut(line, "完整路径调用（不依赖 PATH）: "); ok {
+				if _, command, ok := strings.Cut(line, "Run by absolute path: "); ok {
 					probe := exec.Command("sh", "-c", command)
 					probe.Env = env
 					if out, err := probe.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "0.7.2" {
@@ -289,7 +289,7 @@ func TestWindowsInstallerRejectsBetaChannelSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := string(text)
-	if !strings.Contains(script, `throw "beta 版必须显式指定版本号`) {
+	if !strings.Contains(script, `throw "Specify beta versions explicitly`) {
 		t.Error("install.ps1 must reject -Beta instead of resolving a prerelease channel")
 	}
 	if strings.Contains(script, `$channel = "beta"`) {
@@ -304,7 +304,7 @@ func TestInstallScriptRequiresExplicitOwnerActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := string(text)
-	for _, want := range []string{"--activate", "YOOOCLAW_ACTIVATE_OWNER", "stop_existing_daemons", "yoooclaw owner activate cli", "daemon autostart migrate", "已保留当前 Relay owner"} {
+	for _, want := range []string{"--activate", "YOOOCLAW_ACTIVATE_OWNER", "stop_existing_daemons", "yoooclaw owner activate cli", "daemon autostart migrate", "Current Relay owner retained"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("install.sh missing %q", want)
 		}
@@ -474,7 +474,7 @@ esac
 			)
 			output, err := cmd.CombinedOutput()
 			if platform == "Linux-no-bus" {
-				if err == nil || !strings.Contains(string(output), "保留旧 daemon 和二进制") {
+				if err == nil || !strings.Contains(string(output), "Previous daemon and binary retained") {
 					t.Fatalf("expected safe abort: %v\n%s", err, output)
 				}
 				logBytes, readErr := os.ReadFile(commandLog)
@@ -556,7 +556,7 @@ esac
 	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 42 {
 		t.Fatalf("expected original install failure (42), got %v:\n%s", err, output)
 	}
-	if !strings.Contains(string(output), "无法自动恢复 profile alpha；请运行 yoooclaw --profile alpha daemon start") {
+	if !strings.Contains(string(output), "Cannot restore profile alpha. Run yoooclaw --profile alpha daemon start") {
 		t.Fatalf("missing recovery command for alpha:\n%s", output)
 	}
 	starts, err := os.ReadFile(filepath.Join(root, "starts"))
@@ -675,7 +675,7 @@ func TestInstallScriptRejectsInvalidExplicitVersion(t *testing.T) {
 	if err == nil {
 		t.Fatalf("install.sh unexpectedly accepted invalid version:\n%s", output)
 	}
-	if !strings.Contains(string(output), "无效版本号") {
+	if !strings.Contains(string(output), "Invalid version") {
 		t.Fatalf("unexpected error:\n%s", output)
 	}
 }
@@ -706,7 +706,7 @@ func writeExecutable(t *testing.T, path, contents string) {
 func TestInstallScriptRejectsBlankSkill(t *testing.T) {
 	t.Parallel()
 	output, err := exec.Command("sh", mustAbs(t, "install.sh"), "--skill", " ").CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "--skill 不能为空") {
+	if err == nil || !strings.Contains(string(output), "--skill requires an agent") {
 		t.Fatalf("expected blank --skill rejection: %v\n%s", err, output)
 	}
 }
@@ -723,7 +723,7 @@ case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac
 	cmd := exec.Command("sh", mustAbs(t, "install.sh"), "--dir", filepath.Join(root, "install"))
 	cmd.Env = append(os.Environ(), "HOME="+root, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "CURL_LOG="+log)
 	out, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "无法解析生产 OSS latest") {
+	if err == nil || !strings.Contains(string(out), "Cannot resolve latest production OSS version") {
 		t.Fatalf("error=%v out=%s", err, out)
 	}
 	calls, _ := os.ReadFile(log)

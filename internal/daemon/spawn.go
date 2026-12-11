@@ -20,7 +20,7 @@ import (
 func Spawn(ctx *clictx.Context, opts StartOpts) (*Lock, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, errs.New(errs.CodeUnknown, "无法定位可执行文件："+err.Error())
+		return nil, errs.New(errs.CodeUnknown, "Cannot locate executable: "+err.Error())
 	}
 	return spawn(ctx.Paths, exe, daemonArgs(ctx.Profile, opts), os.Environ(), true)
 }
@@ -31,13 +31,13 @@ func Spawn(ctx *clictx.Context, opts StartOpts) (*Lock, error) {
 func SpawnFor(p paths.Paths, root, profile string, opts StartOpts) (*Lock, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, errs.New(errs.CodeUnknown, "无法定位可执行文件："+err.Error())
+		return nil, errs.New(errs.CodeUnknown, "Cannot locate executable: "+err.Error())
 	}
 	payload, err := json.Marshal(embeddedLaunch{
 		Root: root, Profile: profile, Paths: p, Opts: opts,
 	})
 	if err != nil {
-		return nil, errs.New(errs.CodeUnknown, "编码 daemon 启动参数失败："+err.Error())
+		return nil, errs.New(errs.CodeUnknown, "Cannot encode daemon startup arguments: "+err.Error())
 	}
 	env := replaceEnv(os.Environ(), embeddedDaemonEnv, string(payload))
 	env = replaceEnv(env, "YOOOCLAW_HOME", root)
@@ -86,7 +86,7 @@ func spawn(p paths.Paths, executable string, args, env []string, release bool) (
 		if null != nil {
 			_ = null.Close()
 		}
-		return nil, errs.New(errs.CodeUnknown, "fork daemon 失败："+err.Error())
+		return nil, errs.New(errs.CodeUnknown, "Cannot fork daemon: "+err.Error())
 	}
 	if null != nil {
 		_ = null.Close()
@@ -113,8 +113,8 @@ func spawn(p paths.Paths, executable string, args, env []string, release bool) (
 	if current := ReadLock(p); current != nil && current.PID == cmd.Process.Pid {
 		RemoveLock(p)
 	}
-	return nil, errs.New(errs.CodeUnknown, fmt.Sprintf("daemon 启动失败（%s 内 HTTP 未就绪）：%s", daemonReadyTimeout, readyErr.Error())).
-		WithHint("查看 yoooclaw daemon logs 排查")
+	return nil, errs.New(errs.CodeUnknown, fmt.Sprintf("Daemon startup failed (HTTP not ready within %s): %s", daemonReadyTimeout, readyErr.Error())).
+		WithHint("Check yoooclaw daemon logs")
 }
 
 // daemonReadyTimeout 是等待 fork 出的 daemon 就绪的上限。不能太短：WSL 冷启动、
@@ -123,19 +123,19 @@ func spawn(p paths.Paths, executable string, args, env []string, release bool) (
 const daemonReadyTimeout = 15 * time.Second
 
 func waitForDaemonReady(p paths.Paths, pid int) (*Lock, error) {
-	var lastErr error = fmt.Errorf("尚未写出 lock")
+	var lastErr error = fmt.Errorf("Lock file not written yet")
 	deadline := time.Now().Add(daemonReadyTimeout)
 	for time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
 		lock := ReadLock(p)
 		if lock == nil || lock.PID != pid {
 			if !isProcessAlive(pid) || !isExpectedDaemonProcess(&Lock{PID: pid}) {
-				return nil, fmt.Errorf("daemon 进程已退出")
+				return nil, fmt.Errorf("Daemon process exited")
 			}
 			continue
 		}
 		if st := State(p); !st.Running {
-			return nil, fmt.Errorf("daemon lock 指向的进程无效")
+			return nil, fmt.Errorf("Daemon lock points to an invalid process")
 		}
 		probeTimeout := min(250*time.Millisecond, time.Until(deadline))
 		if probeTimeout <= 0 {
@@ -158,13 +158,13 @@ func probeDaemonHealth(lock *Lock, timeout time.Duration) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("health 返回 HTTP %d", resp.StatusCode)
+		return fmt.Errorf("Health endpoint returned HTTP %d", resp.StatusCode)
 	}
 	var body struct {
 		Server string `json:"server"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || body.Server != "yoooclaw" {
-		return fmt.Errorf("health 响应不是 yoooclaw daemon")
+		return fmt.Errorf("Health response does not identify a yoooclaw daemon")
 	}
 	return nil
 }
@@ -199,7 +199,7 @@ func StopWithOptions(p paths.Paths, opts StopOpts) (map[string]any, error) {
 	lock := state.Lock
 	if lock == nil || !state.Running {
 		RemoveLock(p)
-		return nil, errs.New(errs.CodeDaemonNotRunning, "daemon 未运行")
+		return nil, errs.New(errs.CodeDaemonNotRunning, "Daemon is not running")
 	}
 	if err := checkLifecycleTarget(lock, opts.Owner, opts.Generation); err != nil {
 		return nil, err
@@ -239,9 +239,9 @@ func StopWithOptions(p paths.Paths, opts StopOpts) (map[string]any, error) {
 	}
 	if isProcessAlive(lock.PID) {
 		return nil, errs.New(errs.CodeDaemonUnresponsive,
-			fmt.Sprintf("daemon 强制停止后仍在运行（pid %d）", lock.PID),
+			fmt.Sprintf("Daemon still running after forced stop (pid %d)", lock.PID),
 			map[string]any{"pid": lock.PID, "profile": p.Profile}).
-			WithHint("查看进程权限和安全软件拦截记录；旧进程退出前不会切换 Relay owner")
+			WithHint("Check process permissions and security logs. Relay ownership cannot switch until the previous process exits")
 	}
 	if current := ReadLock(p); current != nil && current.PID == lock.PID {
 		RemoveLock(p)
@@ -253,14 +253,14 @@ func checkLifecycleTarget(lock *Lock, owner, generation string) error {
 	if owner != "" && lock.Owner != owner {
 		return errs.New(
 			errs.CodeDaemonLifecycleMismatch,
-			"daemon owner 不匹配",
+			"Daemon owner mismatch",
 			map[string]any{"expectedOwner": owner, "actualOwner": lock.Owner, "pid": lock.PID},
 		)
 	}
 	if generation != "" && lock.Generation != generation {
 		return errs.New(
 			errs.CodeDaemonLifecycleMismatch,
-			"daemon generation 不匹配",
+			"Daemon generation mismatch",
 			map[string]any{"expectedGeneration": generation, "actualGeneration": lock.Generation, "pid": lock.PID},
 		)
 	}

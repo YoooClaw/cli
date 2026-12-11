@@ -35,11 +35,11 @@ var loginctl = func(args ...string) ([]byte, error) {
 func readLinger() (*bool, error) {
 	out, err := loginctl("show-user", strconv.Itoa(os.Getuid()), "--property=Linger", "--value")
 	if err != nil {
-		return nil, fmt.Errorf("无法查询 linger: %s (%v)", strings.TrimSpace(string(out)), err)
+		return nil, fmt.Errorf("Cannot query linger: %s (%v)", strings.TrimSpace(string(out)), err)
 	}
 	value := strings.TrimSpace(string(out))
 	if value != "yes" && value != "no" {
-		return nil, fmt.Errorf("无法识别 linger 状态: %q", value)
+		return nil, fmt.Errorf("Unrecognized linger status: %q", value)
 	}
 	enabled := value == "yes"
 	return &enabled, nil
@@ -60,14 +60,14 @@ func (m *platformManager) EnableBoot() (bootErr error) {
 	}
 	uid := strconv.Itoa(os.Getuid())
 	if out, err := loginctl("enable-linger", uid); err != nil {
-		return fmt.Errorf("无法启用开机自启: %s (%v)；请管理员执行 loginctl enable-linger %s", strings.TrimSpace(string(out)), err, uid)
+		return fmt.Errorf("Cannot enable startup at boot: %s (%v). Ask an administrator to run loginctl enable-linger %s", strings.TrimSpace(string(out)), err, uid)
 	}
 	linger, err := readLinger()
 	if err != nil {
 		return err
 	}
 	if !*linger {
-		return fmt.Errorf("enable-linger 后仍未启用开机自启")
+		return fmt.Errorf("Startup at boot is still disabled after enable-linger")
 	}
 	return nil
 }
@@ -82,10 +82,10 @@ var systemctl = func(args ...string) ([]byte, error) {
 
 func (m *platformManager) Available() error {
 	if _, err := exec.LookPath("systemctl"); err != nil {
-		return fmt.Errorf("%w: systemctl 不可用", ErrUnavailable)
+		return fmt.Errorf("%w: systemctl unavailable", ErrUnavailable)
 	}
 	if out, err := systemctl("show-environment"); err != nil {
-		return fmt.Errorf("%w: systemd user manager 不可用: %s", ErrUnavailable, strings.TrimSpace(string(out)))
+		return fmt.Errorf("%w: systemd user manager unavailable: %s", ErrUnavailable, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -104,10 +104,10 @@ func (m *platformManager) Status() (Status, error) {
 		case err != nil:
 			status.BootWarning = err.Error()
 		case !*linger:
-			status.BootWarning = "未启用 linger，仅配置用户登录自启；无人登录开机启动请运行 yoooclaw daemon autostart enable --boot"
+			status.BootWarning = "Login startup configured. To start at boot without logging in, run yoooclaw daemon autostart enable --boot"
 		}
 		if !enabled {
-			status.BootWarning = "系统服务未 enable；请运行 yoooclaw daemon autostart enable"
+			status.BootWarning = "Service is disabled. Run yoooclaw daemon autostart enable"
 		}
 	}
 	out, commandErr := systemctl("show", m.unit, "--property=LoadState,ActiveState,MainPID")
@@ -142,7 +142,7 @@ func (m *platformManager) Status() (Status, error) {
 		if listErr == nil && strings.TrimSpace(string(listed)) == "" {
 			return status, nil
 		}
-		return status, fmt.Errorf("systemctl show 失败: %s (%v)", strings.TrimSpace(string(out)), commandErr)
+		return status, fmt.Errorf("systemctl show failed: %s (%v)", strings.TrimSpace(string(out)), commandErr)
 	}
 	return status, nil
 }
@@ -194,7 +194,7 @@ func (m *platformManager) Install(spec Spec) error {
 	// Output paths are raw scalar values, not ExecStart word lists. Reject
 	// line breaks instead of quoting them (quotes break the append: parser).
 	if !filepath.IsAbs(spec.SupervisorLog) || strings.ContainsAny(spec.SupervisorLog, "\r\n\x00") || strings.TrimSpace(spec.SupervisorLog) != spec.SupervisorLog || strings.HasSuffix(spec.SupervisorLog, "\\") {
-		return fmt.Errorf("无效的 supervisor 日志路径")
+		return fmt.Errorf("Invalid supervisor log path")
 	}
 	if err := fsutil.EnsureDir(filepath.Dir(spec.SupervisorLog), fsutil.DirMode); err != nil {
 		return err
@@ -203,17 +203,17 @@ func (m *platformManager) Install(spec Spec) error {
 		return err
 	}
 	if out, err := m.command("daemon-reload"); err != nil {
-		return fmt.Errorf("systemctl daemon-reload 失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
 	}
 	if out, err := m.command("enable", m.unit); err != nil {
-		return fmt.Errorf("systemctl enable 失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("systemctl enable failed: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 func (m *platformManager) Start() error {
 	out, err := m.command("start", m.unit)
 	if err != nil {
-		return fmt.Errorf("systemctl start 失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("systemctl start failed: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -231,17 +231,17 @@ func (m *platformManager) Stop() error {
 		return nil
 	}
 	if stopErr != nil {
-		return fmt.Errorf("systemctl stop 失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("systemctl stop failed: %s", strings.TrimSpace(string(out)))
 	}
 	if statusErr != nil {
-		return fmt.Errorf("systemctl stop 后无法确认服务状态: %w", statusErr)
+		return fmt.Errorf("Cannot verify service status after systemctl stop: %w", statusErr)
 	}
-	return fmt.Errorf("systemctl stop 后服务仍在运行: %s", m.unit)
+	return fmt.Errorf("Service still running after systemctl stop: %s", m.unit)
 }
 func (m *platformManager) Restart() error {
 	out, err := m.command("restart", m.unit)
 	if err != nil {
-		return fmt.Errorf("systemctl restart 失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("systemctl restart failed: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -266,7 +266,7 @@ func (m *platformManager) Uninstall() error {
 	}
 	if status.Installed {
 		if out, err := m.command("disable", m.unit); err != nil {
-			return fmt.Errorf("systemctl disable 失败: %s", strings.TrimSpace(string(out)))
+			return fmt.Errorf("systemctl disable failed: %s", strings.TrimSpace(string(out)))
 		}
 	}
 	// A unit file removed behind systemd's back (manually, or by the offline
@@ -279,14 +279,14 @@ func (m *platformManager) Uninstall() error {
 		}
 	}
 	if out, err := m.command("daemon-reload"); err != nil {
-		return fmt.Errorf("systemctl daemon-reload 失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
 	}
 	after, err := m.Status()
 	if err != nil {
 		return err
 	}
 	if after.Installed || after.Loaded {
-		return fmt.Errorf("systemd 服务卸载后仍有注册: %s", m.unit)
+		return fmt.Errorf("Service still registered after removal: %s", m.unit)
 	}
 	return nil
 }
@@ -295,7 +295,7 @@ func (m *platformManager) removeOffline(cause error) error {
 	links, _ := filepath.Glob(filepath.Join(filepath.Dir(m.path), "*.wants", m.unit))
 	for _, path := range append(links, m.path) {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("systemd user manager 不可用，且无法删除 %s: %w", path, err)
+			return fmt.Errorf("systemd user manager unavailable and cannot remove %s: %w", path, err)
 		}
 	}
 	diagnostics.Write(m.root, "warn", "autostart.uninstall_offline", map[string]any{"unit": m.unit, "unitPath": m.path, "wants": links, "cause": diagnostics.SafeError(cause)})

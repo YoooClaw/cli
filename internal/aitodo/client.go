@@ -81,11 +81,9 @@ func (c *Client) request(ctx context.Context, path string, body Fields) (Fields,
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-Key-Id", key)
-	lang := c.Language
-	if lang == "" {
-		lang = "zh-CN"
+	if c.Language != "" {
+		req.Header.Set("Accept-Language", c.Language)
 	}
-	req.Header.Set("Accept-Language", lang)
 	client := http.Client{}
 	if c.HTTPClient != nil {
 		client = *c.HTTPClient

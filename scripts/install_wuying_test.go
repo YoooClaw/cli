@@ -307,7 +307,7 @@ exit 0
 	if string(order) != want {
 		t.Fatalf("upgrade order = %q, want %q", order, want)
 	}
-	if !strings.Contains(string(output), "API key 未通过 production 环境校验") {
+	if !strings.Contains(string(output), "API key failed validation for production") {
 		t.Fatalf("environment/key mismatch was not reported:\n%s", output)
 	}
 }
@@ -493,7 +493,7 @@ exit 0
 	if strings.Contains(string(commands), "daemon start") {
 		t.Fatalf("installer started a duplicate daemon after autostart converged:\n%s", commands)
 	}
-	if !strings.Contains(string(output), "保留当前托管状态") {
+	if !strings.Contains(string(output), "Current service retained") {
 		t.Fatalf("partial autostart convergence was not reported:\n%s", output)
 	}
 }
@@ -561,9 +561,9 @@ func TestWuyingInstallerValidatesOptions(t *testing.T) {
 		args []string
 		want string
 	}{
-		{name: "blank api key", args: []string{"--skill", "claude", "--api-key", "   "}, want: "--api-key 不能为空"},
-		{name: "missing skill", args: []string{"--api-key", "ock-test"}, want: "--skill 必填"},
-		{name: "invalid env", args: []string{"--api-key", "ock-test", "--skill", "claude", "--env", "staging"}, want: "--env 仅支持"},
+		{name: "blank api key", args: []string{"--skill", "claude", "--api-key", "   "}, want: "--api-key cannot be empty"},
+		{name: "missing skill", args: []string{"--api-key", "ock-test"}, want: "--skill requires an agent"},
+		{name: "invalid env", args: []string{"--api-key", "ock-test", "--skill", "claude", "--env", "staging"}, want: "--env must be"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("sh", append([]string{mustAbs(t, "install-wuying.sh")}, tc.args...)...)
@@ -756,7 +756,7 @@ func TestWuyingVersionSelection(t *testing.T) {
 	if start < 0 {
 		t.Fatal("missing installer resolution block")
 	}
-	end := strings.Index(s[start:], "info \"下载 YoooClaw CLI 基础安装器")
+	end := strings.Index(s[start:], "info \"Downloading YoooClaw CLI base installer")
 	if start < 0 || end < 0 {
 		t.Fatal("missing installer resolution block")
 	}

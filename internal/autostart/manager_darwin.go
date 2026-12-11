@@ -36,7 +36,7 @@ func (m *platformManager) domain() string { return "gui/" + strconv.Itoa(os.Getu
 func (m *platformManager) target() string { return m.domain() + "/" + m.label }
 func (m *platformManager) Available() error {
 	if _, err := exec.LookPath("launchctl"); err != nil {
-		return fmt.Errorf("%w: launchctl 不可用", ErrUnavailable)
+		return fmt.Errorf("%w: launchctl unavailable", ErrUnavailable)
 	}
 	return nil
 }
@@ -53,7 +53,7 @@ func (m *platformManager) Status() (Status, error) {
 		if domainErr == nil && !strings.Contains(string(domainOut), m.label) {
 			return status, nil
 		}
-		return status, fmt.Errorf("launchctl print 失败: %s (%v)", strings.TrimSpace(string(out)), err)
+		return status, fmt.Errorf("launchctl print failed: %s (%v)", strings.TrimSpace(string(out)), err)
 	}
 	status.Loaded = true
 	serviceStateSeen := false
@@ -108,13 +108,13 @@ func (m *platformManager) Start() error {
 	status, _ := m.Status()
 	if !status.Loaded {
 		if out, err := launchctl("bootstrap", m.domain(), m.plist); err != nil {
-			return fmt.Errorf("launchctl bootstrap 失败: %s", strings.TrimSpace(string(out)))
+			return fmt.Errorf("launchctl bootstrap failed: %s", strings.TrimSpace(string(out)))
 		}
 		return nil
 	}
 	out, err := launchctl("kickstart", "-k", m.target())
 	if err != nil {
-		return fmt.Errorf("launchctl kickstart 失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("launchctl kickstart failed: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -132,12 +132,12 @@ func (m *platformManager) Stop() error {
 		return nil
 	}
 	if stopErr != nil {
-		return fmt.Errorf("launchctl bootout 失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("launchctl bootout failed: %s", strings.TrimSpace(string(out)))
 	}
 	if statusErr != nil {
-		return fmt.Errorf("launchctl bootout 后无法确认服务状态: %w", statusErr)
+		return fmt.Errorf("Cannot verify service status after launchctl bootout: %w", statusErr)
 	}
-	return fmt.Errorf("launchctl bootout 后服务仍处于加载状态: %s", m.target())
+	return fmt.Errorf("Service still loaded after launchctl bootout: %s", m.target())
 }
 func (m *platformManager) Restart() error {
 	if err := m.Stop(); err != nil {

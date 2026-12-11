@@ -81,7 +81,7 @@ func validRecordingObjectKey(key string) bool {
 func validateRecordingUploadTask(task *UploadTask, expectedName string) error {
 	if task == nil || task.FileType != "RECORDING" || !validRecordingTaskID(task.TaskID) || !validRecordingObjectKey(task.ObjectKey) ||
 		(expectedName != "" && task.FileName != expectedName) {
-		return failure("CLOUD_RESPONSE_INVALID", "录音上传任务信息无效")
+		return failure("CLOUD_RESPONSE_INVALID", "Invalid recording upload task")
 	}
 	u, err := validateOSSURL(task.Endpoint)
 	exp, expErr := time.Parse(time.RFC3339, task.Credentials.Expiration)
@@ -89,7 +89,7 @@ func validateRecordingUploadTask(task *UploadTask, expectedName string) error {
 		!regionRE.MatchString(task.Region) || !endpointRE.MatchString(task.Endpoint) ||
 		task.Credentials.AccessKeyID == "" || task.Credentials.AccessKeySecret == "" || task.Credentials.SecurityToken == "" ||
 		expErr != nil || !exp.After(time.Now()) {
-		return failure("CLOUD_RESPONSE_INVALID", "录音上传凭据无效或已过期")
+		return failure("CLOUD_RESPONSE_INVALID", "Recording upload credentials invalid or expired")
 	}
 	return nil
 }
@@ -98,7 +98,7 @@ func validateRecordingUploadTask(task *UploadTask, expectedName string) error {
 // never be retried automatically because it consumes quota.
 func (c *Client) CreateRecording(ctx context.Context, name string) (*UploadTask, error) {
 	if _, ok := recordingContentType(name); !ok {
-		return nil, failure("CLOUD_FILE_INVALID", "录音文件名或格式不受支持")
+		return nil, failure("CLOUD_FILE_INVALID", "Unsupported recording filename or format")
 	}
 	var task UploadTask
 	if err := c.call(ctx, http.MethodPost, "/create", map[string]string{"fileType": "RECORDING", "fileName": name}, &task); err != nil {
@@ -113,7 +113,7 @@ func (c *Client) CreateRecording(ctx context.Context, name string) (*UploadTask,
 // RefreshRecording renews the STS credentials for the same recording task.
 func (c *Client) RefreshRecording(ctx context.Context, original *UploadTask) (*UploadTask, error) {
 	if original == nil || !validRecordingTaskID(original.TaskID) {
-		return nil, failure("INVALID_TASK", "录音 taskId 无效")
+		return nil, failure("INVALID_TASK", "Invalid recording taskId")
 	}
 	var next UploadTask
 	if err := c.call(ctx, http.MethodPost, "/refresh", map[string]string{"taskId": original.TaskID}, &next); err != nil {
@@ -124,7 +124,7 @@ func (c *Client) RefreshRecording(ctx context.Context, original *UploadTask) (*U
 	}
 	if next.TaskID != original.TaskID || next.ObjectKey != original.ObjectKey || next.Bucket != original.Bucket ||
 		next.Endpoint != original.Endpoint || next.Region != original.Region || next.FileType != original.FileType || next.FileName != original.FileName {
-		return nil, failure("CLOUD_RESPONSE_INVALID", "录音上传任务信息不匹配")
+		return nil, failure("CLOUD_RESPONSE_INVALID", "Recording upload task mismatch")
 	}
 	return &next, nil
 }
@@ -133,7 +133,7 @@ func (c *Client) RefreshRecording(ctx context.Context, original *UploadTask) (*U
 // Repeated calls reuse the same task and never re-upload.
 func (c *Client) CompleteRecording(ctx context.Context, id, key string) (*RecordingReceipt, error) {
 	if !validRecordingTaskID(id) || !validRecordingObjectKey(key) {
-		return nil, failure("INVALID_TASK", "需要有效的录音 taskId 与 objectKey")
+		return nil, failure("INVALID_TASK", "A valid recording taskId and objectKey are required")
 	}
 	var result struct {
 		TaskID    string `json:"taskId"`
@@ -147,15 +147,15 @@ func (c *Client) CompleteRecording(ctx context.Context, id, key string) (*Record
 		return nil, err
 	}
 	if result.TaskID != id || result.ObjectKey != key || result.Status != "COMPLETED" || result.FileSize <= 0 {
-		return nil, failure("CLOUD_RESPONSE_INVALID", "录音上传确认数据无效")
+		return nil, failure("CLOUD_RESPONSE_INVALID", "Invalid recording upload confirmation")
 	}
 	u, err := validateOSSURL(result.SignedURL)
 	if err != nil || u.Port() != "" || !strings.Contains(u.Hostname(), ".oss-") {
-		return nil, failure("CLOUD_URL_INVALID", "录音下载地址无效")
+		return nil, failure("CLOUD_URL_INVALID", "Invalid recording download URL")
 	}
 	expiresAt := time.UnixMilli(int64(result.ExpiresAt))
 	if !expiresAt.After(time.Now()) {
-		return nil, failure("CLOUD_RESPONSE_INVALID", "录音下载链接已过期")
+		return nil, failure("CLOUD_RESPONSE_INVALID", "Recording download URL expired")
 	}
 	return &RecordingReceipt{TaskID: result.TaskID, ObjectKey: result.ObjectKey, Status: result.Status, FileSize: int64(result.FileSize), SignedURL: result.SignedURL, ExpiresAt: expiresAt}, nil
 }
@@ -171,7 +171,7 @@ func (c *Client) UploadRecording(ctx context.Context, path string) (*RecordingRe
 func (c *Client) UploadRecordingWithTask(ctx context.Context, path string, onTask func(taskID, objectKey string) error) (*RecordingReceipt, error) {
 	contentType, ok := recordingContentType(filepath.Base(path))
 	if !ok {
-		return nil, failure("CLOUD_FILE_INVALID", "录音文件格式不受支持")
+		return nil, failure("CLOUD_FILE_INVALID", "Unsupported recording file format")
 	}
 	done, err := c.uploadFile(ctx, path, uploadFilePlan{
 		create:  c.CreateRecording,
@@ -184,11 +184,11 @@ func (c *Client) UploadRecordingWithTask(ctx context.Context, path string, onTas
 			return &uploadCompletion{taskID: receipt.TaskID, objectKey: receipt.ObjectKey, status: receipt.Status, fileSize: receipt.FileSize, recording: receipt}, nil
 		},
 		contentType:         contentType,
-		kind:                "录音",
-		invalidFileMessage:  "录音文件必须是非空普通文件",
-		sizeMismatchMessage: "录音上传确认的文件大小不匹配",
+		kind:                "Recording",
+		invalidFileMessage:  "Recording must be a nonempty regular file",
+		sizeMismatchMessage: "Recording upload confirmation size mismatch",
 		completeHint: func(task *UploadTask) string {
-			return "录音上传已完成，但确认失败；任务 " + task.TaskID
+			return "Recording uploaded but confirmation failed for task " + task.TaskID
 		},
 		taskCreated: func(task *UploadTask) error {
 			if onTask != nil {
@@ -201,7 +201,7 @@ func (c *Client) UploadRecordingWithTask(ctx context.Context, path string, onTas
 		return nil, err
 	}
 	if done.recording == nil {
-		return nil, failure("CLOUD_RESPONSE_INVALID", "录音上传确认数据无效")
+		return nil, failure("CLOUD_RESPONSE_INVALID", "Invalid recording upload confirmation")
 	}
 	return done.recording, nil
 }
