@@ -120,6 +120,11 @@ func (c *Client) uploadFile(ctx context.Context, path string, plan uploadFilePla
 	attempt := 0
 	err = retry(ctx, func() error {
 		attempt++
+		if attempt > 1 && plan.kind == "share" {
+			provider.mu.Lock()
+			provider.refreshErr = nil
+			provider.mu.Unlock()
+		}
 		started := time.Now()
 		if _, e := provider.GetCredentials(ctx); e != nil {
 			diagnostics = append(diagnostics, provider.failureDetail("credentials", attempt, started, e))
@@ -137,6 +142,10 @@ func (c *Client) uploadFile(ctx context.Context, path string, plan uploadFilePla
 				return nil
 			} else {
 				diagnostics = append(diagnostics, provider.failureDetail("complete_after_upload_error", attempt, confirmStarted, confirmErr))
+				// If Pixiu may already have committed, retry only confirmation.
+				if plan.kind == "share" && !errors.Is(confirmErr, errIncomplete) {
+					return nil
+				}
 			}
 			var serviceErr *oss.ServiceError
 			if errors.As(e, &serviceErr) && (serviceErr.Code == "SecurityTokenExpired" || serviceErr.Code == "InvalidSecurityToken") {

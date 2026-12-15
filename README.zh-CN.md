@@ -554,6 +554,14 @@ yoooclaw recording events --id <recording-id> --watch
 
 录音配置落在当前 profile 的 `recordings/asr-config.json`。`recording events` 默认合并 `mobile_app` 的 `recordings/state/events.jsonl` 与 `capture_app` 的 `voice/recordings/state/events.jsonl`，按事件时间排序返回；每条事件都带 `sourceType`，合并结果仍可区分来源。`transcripts/` / `summaries/` 文件名约定为 `<YYYYMMDDHH>_<标题>_<id>.md`，按文件名即可时间排序（升级前的旧文件保留原名，不做批量迁移）。经 `/gateway/recordings.*` 写入的录音会打上发起写入的 api-key 对应 `clientLabel`，读侧（`recording list/status/events`）同样按这个标签隔离——通过 Relay 隧道或某个 api-key 接入的客户端只能看到自己名下的录音，本机 loopback / gateway token 请求不受限，`synced-web-page` 与相关端点同理。
 
+### 通过 Relay 分享
+
+Agent 通过 `yc share` 查询企业分享，无需启动 daemon。`yc share list --date today` 查看今天收到的分享，`yc share count --scope sent` 统计已发送数量。`yc share list --keyword 星河` 仅按标题或分享人搜索。`yc share get <assetId>` 按需取正文，`--recipients` 查看可见接收人。`yc share download <assetId>` 返回校验后的临时文件路径，使用 `--output <新文件>` 可另存。`yc share status <requestId>` 查询本人发起的文件任务，需 Pixiu 支持 Agent 进度接口。
+
+两种分享均须由 APP 生成 `requestId`（UUID）。网络重试沿用原 ID 和原参数，主动再次分享使用新 ID。参数冲突返回 `REQUEST_CONFLICT`。`recordings.share` 必须传 `recordingId` 和 `sourceType`（`mobile_app` 或 `capture_app`），仅分享 Markdown 总结。APP 直接 POST 到 `/api/message/messageBridge/send`，`path` 填 `gateway/recordings.share` 或 `gateway/files.share`，`payload` 填业务参数 JSON 字符串。解析响应 `data.body` 并检查 `ok`。必填 `shareScope`，可选 `organization`（仅管理员审阅）、`members`（指定成员）、`all`（全组织可见）。仅 `members` 传 `shareTo`（1–100 项）。组织与个人混选按 `members` 提交。管理员可审阅所有分享。转发已收到的资产由 APP 直接调用 Pixiu。
+
+使用 `files.share` 前，在 daemon 环境中用 `YOOOCLAW_SHARE_ROOT` 指定专用产物目录，例如 `/home/admin/workspace/output`。多凭据时还需用 `YOOOCLAW_SHARE_LABEL` 绑定 Relay 客户端。此例中 APP 传 `filePath` 为 `/workspace/output/report.pdf`，每次分享生成 UUID 作为 `requestId`，网络重试沿用原 ID。RPC 返回受理结果，APP 通过 `GET /pixiu/app/v1/share-tasks/{requestId}` 查询最终状态。daemon 需要临时磁盘空间保存文件副本，分片续传与 STS 刷新仅在本次后台任务内有效。
+
 ### 数据迁移
 
 `yoooclaw transfer` 以明文数据包在两个环境之间搬运本地数据（换电脑、重装、另一个 profile）。默认推荐通过 OSS 任务中转：

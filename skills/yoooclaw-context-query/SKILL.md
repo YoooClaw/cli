@@ -35,6 +35,7 @@ Do not infer reply language from previous messages, source content, command outp
   - Present these as things with a source label and original record ID. Preserve each source's time and status semantics: calendar start/end, reminder due date, and App todo start time are different; a past calendar event does not prove completion. Similar titles alone do not establish duplicates. Related entries may be grouped while retaining each source's evidence and state.
 - Location history: read `references/locations.md`.
 - Health metrics/trends, sleep, medication, workouts, intake and moods: read `references/health-data.md`.
+- Enterprise shares, including summaries or files shared by colleagues: use `yoooclaw-share`.
 - Notifications/messages, senders, apps, recent/unread summaries: read `references/notifications.md`.
 - Voice input, dictation/口述 history, or “我刚才说了什么”: read `references/voice-input.md`.
 - Phone/meeting recordings, recording transcripts, or “录音里说了什么”: read `references/recordings.md`.

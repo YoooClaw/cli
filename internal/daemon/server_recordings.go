@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/YoooClaw/cli/internal/capturerecording"
 	"github.com/YoooClaw/cli/internal/clientlabel"
@@ -339,10 +340,16 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 
 	case "recordings.list":
 		var body struct {
+			Keyword    string `json:"keyword"`
 			Status     string `json:"status"`
 			SourceType string `json:"sourceType"`
 		}
 		if !decodeBody(w, r, &body) {
+			return
+		}
+		keyword := strings.ToLower(strings.TrimSpace(body.Keyword))
+		if utf8.RuneCountInString(keyword) > 100 {
+			gatewayErr(w, "INVALID_PARAMS", "keyword 不能超过 100 个字符")
 			return
 		}
 		status := strings.TrimSpace(body.Status)
@@ -384,6 +391,9 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 					continue
 				}
 				if !clientlabel.Visible(entry.ClientLabel, scope) {
+					continue
+				}
+				if keyword != "" && !strings.Contains(strings.ToLower(entry.Metadata.Name), keyword) {
 					continue
 				}
 				// 来源由所在存储决定，避免历史索引里误标的 sourceType 影响结果。

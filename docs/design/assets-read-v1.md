@@ -1,7 +1,10 @@
 # 资产读取接口 V1
 
 资产列表提供只读 HTTP 接口，复用 daemon 的鉴权、日志及 Relay HTTP 转发。
-录音继续使用原来的 `POST /gateway/recordings.list`。
+录音使用 `POST /gateway/recordings.list`。请求体示例为 `{"sourceType":"all","keyword":"客户需求"}`。通过 `messageBridge/send` 调用时，`path` 填 `gateway/recordings.list`，`payload` 填序列化后的 JSON 字符串。
+
+可选字符串 `keyword` 仅匹配录音名称 `name`，按字面包含匹配，忽略英文大小写。去掉首尾空白后最多 100 个字符，超长返回 `INVALID_PARAMS`。省略、空串或纯空白表示不过滤。`status` 与 `sourceType` 仍生效，省略来源时只读 `mobile_app`，`all` 合并手机和 Capture 录音。`data.total` 和 `data.recordings` 只包含当前客户端可见且匹配的录音，按创建时间倒序。无结果时分别为 `0` 和 `[]`。
+
 客户端负责分组与展示；读取接口不聚合通知、不计算停留时长、不汇总健康指标。
 
 通知存储层另有可重建的[每日数量与最新记录索引](notification-daily-stats.md)，

@@ -332,6 +332,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 }
 
 type server struct {
+	runningShares           sync.Map
 	contextOnce             sync.Once
 	contextDelivery         chan struct{}
 	contextLog              *contextevent.Log
@@ -507,6 +508,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleVoiceHistoryIngest(w, r)
 	case path == "/gateway/notifications.push" && r.Method == http.MethodPost:
 		s.handleIngest(w, r, authCtx, "items")
+	case (path == "/gateway/files.share" || path == "/gateway/recordings.share") && r.Method == http.MethodPost:
+		s.handleShare(w, r, authCtx)
 	case strings.HasPrefix(path, "/gateway/recordings.") && r.Method == http.MethodPost:
 		s.handleRecordingGateway(w, r, authCtx, path)
 	case path == "/images" && r.Method == http.MethodPost:

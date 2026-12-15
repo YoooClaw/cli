@@ -69,6 +69,7 @@ func TestList(t *testing.T) {
 		"yoooclaw-data-transfer",
 		"yoooclaw-light",
 		"yoooclaw-media-generate",
+		"yoooclaw-share",
 		"yoooclaw-todo",
 		"yoooclaw-tunnel-debug",
 		"yoooclaw-voice-hotwords",
