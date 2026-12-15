@@ -184,11 +184,26 @@ func TestShareFileDownload(t *testing.T) {
 	if e != nil || strings.Contains(string(b), "secret") || downloaded.Load() != 0 {
 		t.Fatal(e, string(b))
 	}
+	// Inspect both signed GETs, including the one after renewing the link.
+	sharedTimeout := c.client.http.Timeout
+	transport := c.client.http.Transport
+	c.client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/doc" {
+			deadline, ok := r.Context().Deadline()
+			if left := time.Until(deadline); !ok || left < 59*time.Minute || left > time.Hour {
+				t.Errorf("expected a one-hour download timeout, got %v", left)
+			}
+		}
+		return transport.RoundTrip(r)
+	})
 	path, e := c.DownloadShare(t.Context(), "ast_1", false, "")
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer os.Remove(path)
+	if c.client.http.Timeout != sharedTimeout {
+		t.Fatal("download changed the shared HTTP client timeout")
+	}
 	raw, e := os.ReadFile(path)
 	if e != nil || string(raw) != "hello" || filepath.Ext(path) != ".pdf" || !strings.HasPrefix(filepath.Base(path), "yc-share-") {
 		t.Fatal(path, e)

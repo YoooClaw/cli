@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/YoooClaw/cli/internal/errs"
 )
@@ -20,6 +21,10 @@ var safeShareExt = regexp.MustCompile(`^\.[a-zA-Z0-9]{1,12}$`)
 // DownloadShare never uses the original filename as a destination, and keeps
 // the credentials for Pixiu off the signed request. Renew an expired link once.
 func (c *ShareClient) DownloadShare(ctx context.Context, id string, admin bool, dest string) (string, error) {
+	// The timeout includes reading up to 1 GiB. Keep the longer deadline
+	// local to signed OSS requests, including a renewed link.
+	downloadClient := *c.client.http
+	downloadClient.Timeout = time.Hour
 	for attempt := 0; attempt < 2; attempt++ {
 		a, err := c.asset(ctx, id, admin)
 		if err != nil {
@@ -40,7 +45,7 @@ func (c *ShareClient) DownloadShare(ctx context.Context, id string, admin bool, 
 			return "", badShareResponse()
 		}
 		req.Header.Set("Accept-Encoding", "identity")
-		res, err := c.client.http.Do(req)
+		res, err := downloadClient.Do(req)
 		if err != nil {
 			return "", errs.New(errs.CodeNetworkError, "文件下载失败，请稍后重试")
 		}
