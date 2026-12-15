@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,6 +192,18 @@ func TestShareConflictUsesGatewayError(t *testing.T) {
 		Error map[string]string `json:"error"`
 	}
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.OK == nil || *got.OK || got.Error["code"] != "REQUEST_CONFLICT" || got.Error["message"] == "" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestShareMissingTaskEndpointPromptsUpgrade(t *testing.T) {
+	w := httptest.NewRecorder()
+	shareGatewayError(w, transfercloud.ShareError("METHOD_NOT_FOUND"))
+	var got struct {
+		OK    *bool             `json:"ok"`
+		Error map[string]string `json:"error"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.OK == nil || *got.OK || got.Error["code"] != "METHOD_NOT_FOUND" || !strings.Contains(got.Error["message"], "升级 Pixiu") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

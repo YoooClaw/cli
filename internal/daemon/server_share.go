@@ -143,6 +143,8 @@ func shareGatewayError(w http.ResponseWriter, err error) {
 	}
 	message := "分享请求未能确认，请检查登录、接收人或分享状态"
 	switch code {
+	case "METHOD_NOT_FOUND":
+		message = "当前服务未提供文件分享任务接口，请联系管理员检查或升级 Pixiu 服务"
 	case "REQUEST_CONFLICT":
 		message = "requestId 已用于其他分享参数，请核对原分享"
 	case "SHARE_RESULT_UNKNOWN":

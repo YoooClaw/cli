@@ -1,6 +1,7 @@
 package transfercloud
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -11,27 +12,100 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
+func TestShareTaskEndpointMissing(t *testing.T) {
+	c := shareServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/pixiu/agent/v1/share-tasks" {
+			t.Error("unexpected fallback", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	if _, err := c.Accept(t.Context(), ShareRequest{}); err != ShareError("METHOD_NOT_FOUND") {
+		t.Fatalf("unexpected task error: %v", err)
+	}
+}
+
+func TestShareRefreshStoppedDuringMultipart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "multipart.bin")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, partSize+1); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		c := New("cli-key", "api.example")
+		task := uploadTaskFixture(t)
+		task.Credentials.Expiration = time.Now().Add(refreshWindow + time.Minute).Format(time.RFC3339)
+		var starts, refreshes, confirms atomic.Int32
+		c.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method != "POST" || !r.URL.Query().Has("uploads") {
+				t.Errorf("unexpected OSS operation %s", r.Method)
+				return nil, errShareRefreshStopped
+			}
+			starts.Add(1)
+			// Advance the fake clock into the refresh window before the SDK signs parts.
+			time.Sleep(2 * time.Minute)
+			body := `<InitiateMultipartUploadResult><Bucket>bucket</Bucket><Key>` + testKey + `</Key><UploadId>multipart</UploadId></InitiateMultipartUploadResult>`
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/xml"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})
+		_, err := c.uploadFile(t.Context(), path, uploadFilePlan{
+			kind:   "share",
+			create: func(context.Context, string) (*UploadTask, error) { return &task, nil },
+			refresh: func(context.Context, *UploadTask) (*UploadTask, error) {
+				refreshes.Add(1)
+				return nil, errShareRefreshStopped
+			},
+			complete: func(_ context.Context, id, key string) (*uploadCompletion, error) {
+				if confirms.Add(1) == 1 {
+					// An incomplete object may retry confirmation, never the rejected refresh.
+					return nil, errIncomplete
+				}
+				if id != task.TaskID || key != task.ObjectKey {
+					t.Error("changed upload target")
+				}
+				return &uploadCompletion{fileSize: partSize + 1}, nil
+			},
+		})
+		if err != nil || starts.Load() != 1 || refreshes.Load() != 1 || confirms.Load() != 2 {
+			t.Fatalf("err=%v starts=%d refreshes=%d confirmations=%d", err, starts.Load(), refreshes.Load(), confirms.Load())
+		}
+	})
+}
+
 func TestPixiuShare(t *testing.T) {
 	for _, tc := range []struct {
-		name, status string
-		completeCode int
-		progress     string
-		ossError     bool
+		name                     string
+		status                   string
+		completeCode             int
+		progress                 string
+		ossError                 bool
+		refreshCode              int
+		persistent               bool
+		wantConfirms, wantChecks int32
 	}{
-		{"uploading", "uploading", 503, "uploading", false},
-		{"completed", "completed", 0, "", false},
-		{"waiting", "waiting", 0, "", false},
-		{"not_ready", "uploading", 409, "uploading", false},
-		{"status_unavailable", "uploading", 409, "", false},
-		{"invalid_bytes", "uploading", 409, "failed", false},
-		{"legacy_invalid_bytes", "uploading", 400, "failed", false},
-		{"invalid_after_oss_error", "uploading", 409, "failed", true},
-		{"lost_confirmation", "uploading", 503, "completed", false},
+		{name: "uploading", status: "uploading", completeCode: 503, progress: "uploading", wantConfirms: 2, wantChecks: 1},
+		{name: "completed", status: "completed"},
+		{name: "waiting", status: "waiting"},
+		{name: "not_ready", status: "uploading", completeCode: 409, progress: "uploading", wantConfirms: 2, wantChecks: 1},
+		{name: "temporary_404", status: "uploading", completeCode: 404, progress: "uploading", wantConfirms: 2, wantChecks: 1},
+		{name: "status_unavailable", status: "uploading", completeCode: 409, wantConfirms: 2, wantChecks: 1},
+		{name: "status_still_unavailable", status: "uploading", completeCode: 409, persistent: true, wantConfirms: 4, wantChecks: 4},
+		{name: "invalid_bytes", status: "uploading", completeCode: 409, progress: "failed", wantConfirms: 1, wantChecks: 1},
+		{name: "legacy_invalid_bytes", status: "uploading", completeCode: 400, progress: "failed", wantConfirms: 1, wantChecks: 1},
+		{name: "invalid_after_oss_error", status: "uploading", completeCode: 409, progress: "failed", ossError: true, wantConfirms: 1, wantChecks: 1},
+		{name: "lost_confirmation", status: "uploading", completeCode: 503, progress: "completed", wantConfirms: 1, wantChecks: 1},
+		{name: "refresh_already_completed", status: "uploading", refreshCode: 409, progress: "completed", wantChecks: 1},
+		{name: "refresh_already_failed", status: "uploading", refreshCode: 409, progress: "failed", wantChecks: 1},
+		{name: "refresh_stopped", status: "uploading", refreshCode: 409, progress: "uploading", wantConfirms: 1, wantChecks: 1},
+		{name: "refresh_missing", status: "uploading", refreshCode: 404, progress: "completed", wantChecks: 1},
+		{name: "refresh_status_down", status: "uploading", refreshCode: 409, completeCode: 409, persistent: true, wantConfirms: 4, wantChecks: 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			status := tc.status
 			const rid = "550e8400-e29b-41d4-a716-446655440000"
 			const base = "/pixiu/agent/v1"
@@ -81,6 +155,10 @@ func TestPixiuShare(t *testing.T) {
 					enc.Encode(m)
 				case base + "/files/" + id + "/refresh":
 					refreshes.Add(1)
+					if tc.refreshCode != 0 {
+						w.WriteHeader(tc.refreshCode)
+						return
+					}
 					enc.Encode(map[string]any{"request_id": rid, "id": id, "upload": grant("fresh", time.Hour)})
 				case "/" + key:
 					if r.Header.Get("X-Api-Key-Id") != "" || r.Header.Get("x-oss-security-token") != "fresh" || string(data) != "hello" {
@@ -110,7 +188,10 @@ func TestPixiuShare(t *testing.T) {
 					}
 					enc.Encode(result)
 				case base + "/files/" + id + "/complete":
-					if confirms.Add(1) == 1 {
+					if tc.refreshCode != 0 && checks.Load() == 0 {
+						t.Error("did not look up task before confirming")
+					}
+					if n := confirms.Add(1); tc.completeCode != 0 && (n == 1 || tc.persistent) {
 						w.WriteHeader(tc.completeCode)
 						return
 					}
@@ -136,17 +217,19 @@ func TestPixiuShare(t *testing.T) {
 			}
 			defer f.Close()
 			// Unexpected requests (including a redundant /fail) fail the test.
-			want, wantConfirms := int32(0), int32(0)
-			if status == "uploading" {
-				want, wantConfirms = 1, 2
-			}
-			if tc.progress == "failed" || tc.progress == "completed" {
-				wantConfirms = 1
+			if tc.persistent || tc.progress == "failed" || tc.progress == "completed" {
 				c.RunShare(t.Context(), in, a, f)
 			} else if err = c.sendFile(t.Context(), in, a, f); err != nil {
 				t.Fatal(err)
 			}
-			if accepts.Load() != 2 || puts.Load() != want || refreshes.Load() != want || checks.Load() != want || confirms.Load() != wantConfirms {
+			var wantRefreshes, wantPuts int32
+			if status == "uploading" {
+				wantRefreshes = 1
+				if tc.refreshCode == 0 {
+					wantPuts = 1
+				}
+			}
+			if accepts.Load() != 2 || puts.Load() != wantPuts || refreshes.Load() != wantRefreshes || checks.Load() != tc.wantChecks || confirms.Load() != tc.wantConfirms {
 				t.Errorf("accepts=%d uploads=%d refresh=%d confirmations=%d checks=%d", accepts.Load(), puts.Load(), refreshes.Load(), confirms.Load(), checks.Load())
 			}
 		})
@@ -182,7 +265,7 @@ func TestSummaryFailedOrMismatchedReceipt(t *testing.T) {
 	for _, tc := range []struct {
 		status int
 		want   ShareError
-	}{{409, "REQUEST_CONFLICT"}, {200, unknown}, {503, "SERVICE_UNAVAILABLE"}} {
+	}{{409, "REQUEST_CONFLICT"}, {404, "SERVICE_UNAVAILABLE"}, {200, unknown}, {503, "SERVICE_UNAVAILABLE"}} {
 		c := NewShareClient("key", "api.example")
 		c.client.http = mockOSSClient(t, func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(tc.status)

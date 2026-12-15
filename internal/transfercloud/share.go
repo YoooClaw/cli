@@ -85,6 +85,7 @@ const invalid = ShareError("CONTENT_INVALID")
 const uploadFailed = ShareError("UPLOAD_FAILED")
 
 var errIncomplete = errors.New("object incomplete")
+var errShareRefreshStopped = errors.New("Pixiu upload credentials cannot be renewed")
 var errShareFinalized = errors.New("share already finalized by Pixiu")
 var uploadID = regexp.MustCompile("^ast_[A-Za-z0-9_-]{1,36}$")
 
@@ -119,12 +120,21 @@ func (c *ShareClient) post(ctx context.Context, path string, body, out any) erro
 		return ShareError("AUTH_REQUIRED")
 	case 403:
 		return ShareError("FORBIDDEN")
-	case 409:
+	case 404, 409:
+		if strings.HasSuffix(path, "/refresh") {
+			return errShareRefreshStopped
+		}
+		if res.StatusCode == http.StatusNotFound {
+			if path == "/share-tasks" {
+				return ShareError("METHOD_NOT_FOUND")
+			}
+			return ShareError("SERVICE_UNAVAILABLE")
+		}
 		if strings.HasSuffix(path, "/complete") {
 			return errIncomplete
 		}
 		return ShareError("REQUEST_CONFLICT")
-	case 404, 503:
+	case 503:
 		return ShareError("SERVICE_UNAVAILABLE")
 	case 400:
 		return rejected
@@ -278,6 +288,12 @@ func (c *ShareClient) sendFile(ctx context.Context, in ShareRequest, a Accepted,
 		refresh: func(ctx context.Context, old *UploadTask) (*UploadTask, error) {
 			var response fileDecision
 			e := c.post(ctx, base+"/refresh", nil, &response)
+			if errors.Is(e, errShareRefreshStopped) {
+				// Another request may already have finalized this upload.
+				if progress, statusErr := c.ShareStatus(ctx, in.RequestID); statusErr == nil && progress.terminal() {
+					return nil, errShareFinalized
+				}
+			}
 			if e != nil {
 				return nil, e
 			}
@@ -300,7 +316,12 @@ func (c *ShareClient) sendFile(ctx context.Context, in ShareRequest, a Accepted,
 				// A 409 can mean either missing bytes or a permanent checksum failure.
 				// A lost response may also hide a successful commit.
 				progress, statusErr := c.ShareStatus(ctx, in.RequestID)
-				if statusErr == nil && (progress.Status == "failed" || progress.Status == "completed") {
+				if statusErr != nil {
+					// A conflict alone cannot distinguish missing bytes from a finished task.
+					uncertain = true
+					return nil, unknown
+				}
+				if progress.terminal() {
 					return nil, errShareFinalized
 				}
 				return nil, e

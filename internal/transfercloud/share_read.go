@@ -289,6 +289,10 @@ type ShareProgress struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
+func (p ShareProgress) terminal() bool {
+	return p.Status == "completed" || p.Status == "failed"
+}
+
 func (c *ShareClient) ShareStatus(ctx context.Context, id string) (ShareProgress, error) {
 	if !shareTaskID.MatchString(id) {
 		return ShareProgress{}, errs.New(errs.CodeInvalidArgument, "文件分享请求 ID 必须是 UUID")

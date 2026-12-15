@@ -128,12 +128,28 @@ func (c *Client) uploadFile(ctx context.Context, path string, plan uploadFilePla
 		started := time.Now()
 		if _, e := provider.GetCredentials(ctx); e != nil {
 			diagnostics = append(diagnostics, provider.failureDetail("credentials", attempt, started, e))
+			if errors.Is(e, errShareRefreshStopped) {
+				return nil // Stop uploading and confirm the original upload ID below.
+			}
 			return e
 		}
 		started = time.Now() // Exclude the initial credential refresh from OSS elapsed time.
 		_, e := uploader.UploadFile(ctx, &oss.PutObjectRequest{Bucket: oss.Ptr(task.Bucket), Key: oss.Ptr(task.ObjectKey), ContentType: oss.Ptr(plan.contentType)}, path)
 		if e != nil {
 			diagnostics = append(diagnostics, provider.failureDetail("oss_upload", attempt, started, e))
+			// Multipart signing may have failed inside the SDK, which can wrap
+			// the provider error. Never retry a rejected refresh or upload.
+			if plan.kind == "share" {
+				provider.mu.Lock()
+				refreshErr := provider.refreshErr
+				provider.mu.Unlock()
+				if errors.Is(refreshErr, errShareFinalized) {
+					return errShareFinalized
+				}
+				if errors.Is(refreshErr, errShareRefreshStopped) {
+					return nil
+				}
+			}
 			// The OSS completion response may be lost after the object was committed.
 			// Confirm the existing task before attempting the SDK upload again.
 			confirmStarted := time.Now()
