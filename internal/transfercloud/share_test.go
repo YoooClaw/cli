@@ -15,15 +15,31 @@ import (
 )
 
 func TestPixiuShare(t *testing.T) {
-	for _, status := range []string{"uploading", "completed", "waiting"} {
-		t.Run(status, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		completeCode int
+		progress     string
+		ossError     bool
+	}{
+		{"uploading", "uploading", 503, "uploading", false},
+		{"completed", "completed", 0, "", false},
+		{"waiting", "waiting", 0, "", false},
+		{"not_ready", "uploading", 409, "uploading", false},
+		{"status_unavailable", "uploading", 409, "", false},
+		{"invalid_bytes", "uploading", 409, "failed", false},
+		{"legacy_invalid_bytes", "uploading", 400, "failed", false},
+		{"invalid_after_oss_error", "uploading", 409, "failed", true},
+		{"lost_confirmation", "uploading", 503, "completed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status := tc.status
 			const rid = "550e8400-e29b-41d4-a716-446655440000"
 			const base = "/pixiu/agent/v1"
 			const id = "ast_123456"
 			const key = "share-staging/demo1234/" + id
 			raw := []byte("hello")
 			in := ShareRequest{Targets: Targets{Scope: "all"}, RequestID: rid, Name: "example.txt", Size: int64(len(raw))}
-			var accepts, puts, refreshes, confirms atomic.Int32
+			var accepts, puts, refreshes, confirms, checks atomic.Int32
 			grant := func(token string, left time.Duration) map[string]any {
 				return map[string]any{"bucket": "example-bucket", "object_key": key, "endpoint": "https://oss-cn-hangzhou.aliyuncs.com", "region": "cn-hangzhou", "credentials": map[string]any{"access_key_id": "temporary-id", "access_key_secret": "temporary-secret", "security_token": token, "expiration": time.Now().Add(left).UTC().Format(time.RFC3339)}}
 			}
@@ -71,10 +87,31 @@ func TestPixiuShare(t *testing.T) {
 						t.Error("invalid OSS request")
 					}
 					puts.Add(1)
+					if tc.ossError {
+						w.WriteHeader(400)
+						return
+					}
 					w.Header().Set("ETag", "ok")
+				case base + "/share-tasks/" + rid:
+					checks.Add(1)
+					if r.Method != http.MethodGet {
+						t.Error("expected status lookup")
+					}
+					if tc.progress == "" {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					result := map[string]any{"request_id": rid, "status": tc.progress}
+					if tc.progress == "completed" {
+						result["asset_id"] = id
+					}
+					if tc.progress == "failed" {
+						result["error_code"] = "CONTENT_INVALID"
+					}
+					enc.Encode(result)
 				case base + "/files/" + id + "/complete":
 					if confirms.Add(1) == 1 {
-						w.WriteHeader(503)
+						w.WriteHeader(tc.completeCode)
 						return
 					}
 					enc.Encode(map[string]any{"id": id, "file": map[string]int{"size": len(raw)}})
@@ -98,15 +135,19 @@ func TestPixiuShare(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer f.Close()
-			if err = c.sendFile(t.Context(), in, a, f); err != nil {
+			// Unexpected requests (including a redundant /fail) fail the test.
+			want, wantConfirms := int32(0), int32(0)
+			if status == "uploading" {
+				want, wantConfirms = 1, 2
+			}
+			if tc.progress == "failed" || tc.progress == "completed" {
+				wantConfirms = 1
+				c.RunShare(t.Context(), in, a, f)
+			} else if err = c.sendFile(t.Context(), in, a, f); err != nil {
 				t.Fatal(err)
 			}
-			want := int32(0)
-			if status == "uploading" {
-				want = 1
-			}
-			if accepts.Load() != 2 || puts.Load() != want || refreshes.Load() != want || confirms.Load() != want*2 {
-				t.Errorf("accepts=%d uploads=%d refresh=%d confirmations=%d", accepts.Load(), puts.Load(), refreshes.Load(), confirms.Load())
+			if accepts.Load() != 2 || puts.Load() != want || refreshes.Load() != want || checks.Load() != want || confirms.Load() != wantConfirms {
+				t.Errorf("accepts=%d uploads=%d refresh=%d confirmations=%d checks=%d", accepts.Load(), puts.Load(), refreshes.Load(), confirms.Load(), checks.Load())
 			}
 		})
 	}
