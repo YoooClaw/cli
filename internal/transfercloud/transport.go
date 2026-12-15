@@ -21,8 +21,8 @@ func retry(ctx context.Context, fn func() error) error {
 		if ctx.Err() != nil {
 			return failure("CANCELLED", "迁移已取消或超时")
 		}
-		if err = fn(); err == nil {
-			return nil
+		if err = fn(); err == nil || errors.Is(err, errShareFinalized) {
+			return err
 		}
 		if attempt < 3 {
 			timer := time.NewTimer(time.Duration(attempt+1) * time.Second)
@@ -142,6 +142,9 @@ func (c *Client) uploadFile(ctx context.Context, path string, plan uploadFilePla
 				return nil
 			} else {
 				diagnostics = append(diagnostics, provider.failureDetail("complete_after_upload_error", attempt, confirmStarted, confirmErr))
+				if errors.Is(confirmErr, errShareFinalized) {
+					return confirmErr
+				}
 				// If Pixiu may already have committed, retry only confirmation.
 				if plan.kind == "share" && !errors.Is(confirmErr, errIncomplete) {
 					return nil
@@ -170,6 +173,9 @@ func (c *Client) uploadFile(ctx context.Context, path string, plan uploadFilePla
 			}
 			return e
 		})
+	}
+	if errors.Is(err, errShareFinalized) {
+		return nil, err
 	}
 	if err != nil {
 		return nil, withUploadDiagnostics(failure("CLOUD_COMPLETE_FAILED", plan.completeHint(task)), diagnostics)

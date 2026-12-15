@@ -85,6 +85,7 @@ const invalid = ShareError("CONTENT_INVALID")
 const uploadFailed = ShareError("UPLOAD_FAILED")
 
 var errIncomplete = errors.New("object incomplete")
+var errShareFinalized = errors.New("share already finalized by Pixiu")
 var uploadID = regexp.MustCompile("^ast_[A-Za-z0-9_-]{1,36}$")
 
 func (c *ShareClient) post(ctx context.Context, path string, body, out any) error {
@@ -296,6 +297,12 @@ func (c *ShareClient) sendFile(ctx context.Context, in ShareRequest, a Accepted,
 			e := c.post(ctx, base+"/complete", nil, &receipt)
 			uncertain = errors.Is(e, unknown) || errors.Is(e, ShareError("SERVICE_UNAVAILABLE"))
 			if e != nil {
+				// A 409 can mean either missing bytes or a permanent checksum failure.
+				// A lost response may also hide a successful commit.
+				progress, statusErr := c.ShareStatus(ctx, in.RequestID)
+				if statusErr == nil && (progress.Status == "failed" || progress.Status == "completed") {
+					return nil, errShareFinalized
+				}
 				return nil, e
 			}
 			if receipt.ID != id || receipt.File.Size != in.Size {
@@ -307,6 +314,9 @@ func (c *ShareClient) sendFile(ctx context.Context, in ShareRequest, a Accepted,
 		completeHint:       func(*UploadTask) string { return "分享结果待确认" },
 		invalidFileMessage: "文件不可用", sizeMismatchMessage: "文件大小不一致",
 	})
+	if errors.Is(err, errShareFinalized) {
+		return nil // Pixiu already owns the final outcome, including the failure reason.
+	}
 	if err != nil && uncertain {
 		return unknown
 	}
