@@ -28,7 +28,7 @@ func newShareCmd() *cobra.Command {
 			f.String("scope", "received", "received 收到、direct 定向收到、sent 已发送、public 全员可见、organization 管理员审阅")
 			f.String("category", "", "text 或 file")
 			f.String("sender", "", "发送人显示名包含的文字")
-			f.String("keyword", "", "搜索标题、分享人或文本正文，不搜文件内容，最多 100 个字符")
+			f.String("keyword", "", "标题或分享人包含的文字，最多 100 个字符")
 			f.String("date", "", "today、yesterday 或 YYYY-MM-DD")
 			f.String("from", "", "起点（含），YYYY-MM-DD 或 RFC3339")
 			f.String("to", "", "终点（不含），YYYY-MM-DD 或 RFC3339")

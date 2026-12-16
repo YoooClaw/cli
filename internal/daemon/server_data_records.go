@@ -114,7 +114,7 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 			writeDataError(w, data.Error("INVALID_PARAMS", "limit must be 1..50"))
 			return
 		}
-		f := data.Filter{Source: b.Source, Type: b.Type, From: b.From, To: b.To, RecordQuery: strings.TrimSpace(b.Query), Tags: b.Tags, Cursor: b.Cursor, Limit: b.Limit, Scope: a.scope()}
+		f := data.Filter{Source: b.Source, Type: b.Type, From: b.From, To: b.To, Query: b.Query, Tags: b.Tags, Cursor: b.Cursor, Limit: b.Limit, Scope: a.scope()}
 		if a.scope() != "" {
 			f.Client = a.clientLabel
 		}

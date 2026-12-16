@@ -94,7 +94,7 @@ Use `data.write` for UTF-8 text or small binary files:
 }
 ```
 
-The record picker uses `meta.kind` to distinguish messages from attachments. Use
+Metadata is opaque; the store does not interpret this UI convention. Use
 `kind:file` and the original name for attachments. A mixed text/files send uses
 one independent key per record; optional `batchId` and `batchIndex` preserve
 presentation grouping. Filters and tags do not confer authorization.
@@ -112,13 +112,6 @@ uses a new key and creates a new record even when the physical blob is deduped.
 | `data.get` | `{id}` | Full display metadata, no internal pathname |
 | `data.content` | `{id,offset?,limit?}` | Bounded Base64 content range |
 | `data.resolve` | `{idempotencyKey}` | `{object,upload,import}`, each nullable |
-
-`data.list` trims `query` and treats a blank value as no search. It matches
-literal substrings, ignoring case, before pagination within the caller's scope.
-Text messages (`meta.kind: "text"`) match title or full body, even beyond the
-preview. Images and files match title or filename only, including UTF-8 file
-attachments. Without a kind, only unnamed plain text is searched as a message.
-Tags and notes are excluded from keyword matching. Reset the cursor on changes.
 
 List defaults to 50, accepts 1–50, and uses existing immutable-object pagination.
 Order is descending `(createdAt,id)`. Keep filters and limit unchanged with a

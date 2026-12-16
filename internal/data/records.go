@@ -1,58 +1,13 @@
 package data
 
 import (
-	"bufio"
 	"encoding/base64"
-	"encoding/json"
 	"io"
 	"os"
-	"regexp"
 )
 
 // ChunkBytes bounds both memory and JSON Relay frames independently of object size.
 const ChunkBytes = 256 << 10
-
-// recordMatches runs only after checking visibility and metadata filters.
-func (s *Store) recordMatches(o Object, query *regexp.Regexp) (bool, error) {
-	if query.MatchString(o.Title) {
-		return true, nil
-	}
-	var meta struct {
-		Kind string `json:"kind"`
-	}
-	// Attachments can have UTF-8 previews too. Without a kind, treat named
-	// objects as files and only unnamed plain text as message bodies.
-	if len(o.Meta) > 0 {
-		_ = json.Unmarshal(o.Meta, &meta)
-	}
-	text := meta.Kind == "text" || (meta.Kind == "" && o.Name == "" && o.Format == "text")
-	if !text {
-		return query.MatchString(o.Name), nil
-	}
-	if o.Preview != nil {
-		found := query.MatchString(*o.Preview)
-		if found || int64(len(*o.Preview)) == o.SizeBytes {
-			return found, nil
-		}
-	}
-
-	// Stream from the beginning so a match can span the preview boundary.
-	path, err := s.Path(o)
-	if err != nil {
-		return false, err
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return false, Error("NOT_FOUND", "record content unavailable")
-	}
-	defer file.Close()
-	body := &io.LimitedReader{R: file, N: o.SizeBytes}
-	found := query.MatchReader(bufio.NewReader(body))
-	if !found && body.N != 0 {
-		return false, Error("INTEGRITY_MISMATCH", "stored content is incomplete")
-	}
-	return found, nil
-}
 
 // Resolve only searches the authenticated writer's idempotency namespace.
 func (s *Store) Resolve(key, label string) (*Object, error) {
