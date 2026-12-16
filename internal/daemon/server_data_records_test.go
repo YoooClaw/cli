@@ -56,6 +56,65 @@ func recordData(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	}
 	return body.Data
 }
+func TestDataRecordsSearch(t *testing.T) {
+	s, _ := newTestServer(t, "owner")
+	s.credentialSet = creds.CredentialSet{Entries: []creds.ApiKeyEntry{{Label: "a", Key: "key-a"}, {Label: "b", Key: "key-b"}}}
+	write := func(label, kind, title, name, text string) string {
+		t.Helper()
+		body := map[string]any{
+			"title": title, "name": name, "contentBase64": base64.StdEncoding.EncodeToString([]byte(text)),
+			"note": "仅备注", "tags": []string{"仅标签"},
+		}
+		if kind != "" {
+			body["meta"] = map[string]string{"kind": kind}
+		}
+		return recordData(t, recordCall(t, s, label, "data.write", body, true))["id"].(string)
+	}
+	const keyword = "试点A.*"
+	long := write("a", "text", "项目复盘", "record.txt", strings.Repeat("x", 2045)+keyword+"尾部结论")
+	short := write("a", "", "", "", keyword)
+	file := write("a", "file", "交付材料", "排期.txt", "附件正文"+keyword)
+	image := write("a", "image", "", "白板.jpg", "附件正文")
+	write("a", "", "", "附件.md", "附件正文")
+	write("b", "text", "", "", "仅他人"+keyword)
+	search := func(q, cursor string) map[string]any {
+		t.Helper()
+		return recordData(t, recordCall(t, s, "a", "data.list", map[string]any{"query": q, "limit": 1, "cursor": cursor}, true))
+	}
+	for q, id := range map[string]string{"项目": long, "尾部结论": long, "交付": file, "排期.TXT": file, "白板": image} {
+		p := search(q, "")
+		items := p["items"].([]any)
+		if len(items) != 1 || items[0].(map[string]any)["id"] != id || p["nextCursor"] != "" {
+			t.Fatalf("query %q: %v", q, p)
+		}
+	}
+	for _, q := range []string{"附件正文", "仅标签", "仅备注", "仅他人", "试点A.."} {
+		if p := search(q, ""); len(p["items"].([]any)) != 0 {
+			t.Fatalf("unexpected match for %q: %v", q, p)
+		}
+	}
+	p := search(" 试点a.* ", "")
+	cur := p["nextCursor"].(string)
+	if cur == "" {
+		t.Fatal("expected a second page")
+	}
+	if w := recordCall(t, s, "a", "data.list", map[string]any{"query": "项目", "limit": 1, "cursor": cur}, false); w.Code != 400 {
+		t.Fatalf("changed query with cursor returned %d", w.Code)
+	}
+	last := search("试点a.*", cur)
+	ids := map[string]bool{long: true, short: true}
+	for _, page := range []map[string]any{p, last} {
+		rows := page["items"].([]any)
+		if len(rows) != 1 {
+			t.Fatal(page)
+		}
+		delete(ids, rows[0].(map[string]any)["id"].(string))
+	}
+	if len(ids) != 0 || last["nextCursor"] != "" {
+		t.Fatal("missing, duplicate or extra matches", ids, last)
+	}
+}
+
 func TestDataRecordsHistoryPaginationScopeAndEnvelope(t *testing.T) {
 	s, _ := newTestServer(t, "owner")
 	s.credentialSet = creds.CredentialSet{Entries: []creds.ApiKeyEntry{{Label: "a", Key: "key-a"}, {Label: "b", Key: "key-b"}}}
