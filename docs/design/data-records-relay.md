@@ -5,6 +5,40 @@ This API supports a file-transfer-assistant UI: text, arbitrary files, durable
 history, content retrieval and recovery after a lost response. It does not call
 models, execute attachments, or create a chat conversation.
 
+## Wuying Context preview
+
+The gateway keeps `data-records/1`. On the default profile of a Linux desktop
+with `/opt/ac-linux-agent`, `source: "harness-records"` switches inline writes,
+new chunked uploads and filtered lists to the desktop user's `~/Context`.
+For remote access the authenticated label must match the sole configured API
+key. Other profiles, multi-key remote requests, generic data and OSS imports
+keep their private storage. The profile setting `data.contextRecords` overrides
+host detection only. Use `false` to disable or `true` to test in an isolated home.
+
+The preview does not migrate, delete or merge legacy records. Existing private
+record IDs remain readable with the same authorization. Send the source filter
+on every Context list request. The differences from the private store below are:
+
+- Only direct, visible regular files are records. A missing directory lists as
+  empty. The first write creates it. Text uses local `YYYY-MM-DD-HHMMSS.md`
+  based on `capturedAt` or the current time. Attachments keep a sanitized name.
+  Name collisions add ` (1)`, ` (2)` and so on. Only complete files are published.
+- The object ID is the first 16 lowercase hex digits of SHA-256 over the UTF-8
+  filename, as in Thread. A rename changes the ID. A replacement can keep the
+  ID while changing the hash. Refresh the list if a download changes.
+- Lists use file modification time and ID in descending order. Search runs
+  before pagination. Titles and text bodies are searchable for text records.
+  Attachments match only their title or filename. Downloads return at most
+  256 KiB per request. Clients verify the final digest.
+- Upload chunks require the exact next offset. On a lost response, resume
+  from the offset returned by `data.resolve`. A verified completed upload
+  resolves to `object`. Removed or changed files cannot satisfy the original
+  receipt. A content or commit mismatch returns HTTP 409.
+- The profile stores metadata and receipts in `data/context-records.json`.
+  Upload journals remain in `data/uploads`. The Context quota counts visible
+  workspace files separately from private blobs. The configured upload limit
+  remains in effect.
+
 ## Why a new transport
 
 The existing data store already accepts opaque bytes and OSS imports. However,
@@ -242,6 +276,7 @@ Existing `DATA_*` errors retain their HTTP status. New errors include:
 | `UPLOAD_BUSY` | 429 | Stop creating sessions; finish/abort existing ones |
 | `UPLOAD_UNAVAILABLE` | 503 | Re-establish the original authorized identity |
 | `UPLOAD_CORRUPT` | 500 | Stop; request operator diagnosis |
+| `RECORD_CONFLICT` | 409 | Refresh Context or verify the upload before retrying |
 | `INTEGRITY_MISMATCH` | 500 | Preserve failed intent; do not mark saved |
 | `IDEMPOTENCY_CONFLICT` | 409 | Do not silently replace the original request |
 | `QUOTA_EXCEEDED` / `TOO_LARGE` | 413 | Explain the limit; keep the draft |

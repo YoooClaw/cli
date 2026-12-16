@@ -332,6 +332,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 }
 
 type server struct {
+	recordCache             data.RecordCache
 	runningShares           sync.Map
 	contextOnce             sync.Once
 	contextDelivery         chan struct{}

@@ -201,6 +201,7 @@ type ImageSection struct {
 
 // DataSection limits opaque user objects. A nil retention keeps them indefinitely.
 type DataSection struct {
+	ContextRecords *bool `json:"contextRecords,omitempty"`
 	MaxImportBytes int64 `json:"maxImportBytes"`
 	MaxObjectBytes int64 `json:"maxObjectBytes"`
 	MaxInlineBytes int64 `json:"maxInlineBytes"`

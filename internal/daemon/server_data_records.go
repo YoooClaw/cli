@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/YoooClaw/cli/internal/data"
+	"github.com/YoooClaw/cli/internal/paths"
 )
 
 var dataRecordMethods = []string{"data.capabilities", "data.list", "data.get", "data.content", "data.resolve", "data.upload.begin", "data.upload.chunk", "data.upload.status", "data.upload.commit", "data.upload.abort"}
@@ -61,6 +65,21 @@ func decodeDataBody(w http.ResponseWriter, r *http.Request, out any, limit int64
 	return true
 }
 
+// App records may omit capturedAt or send an unparsable device time. Keep
+// the strict timestamp contract for other data sources and unknown fields.
+func recordCapturedAt(raw json.RawMessage, m *data.Metadata, store *data.Store) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(raw, &m.CapturedAt); err != nil {
+		if store.Workspace == nil || m.Source != data.RecordSource {
+			return data.Error("INVALID_PARAMS", "invalid capturedAt")
+		}
+		m.CapturedAt = nil
+	}
+	return nil
+}
+
 // Public projections retain display metadata but never expose daemon filesystem paths.
 func publicDataObject(o data.Object) map[string]json.RawMessage {
 	b, _ := json.Marshal(o)
@@ -69,6 +88,37 @@ func publicDataObject(o data.Object) map[string]json.RawMessage {
 	delete(m, "blobPath")
 	return m
 }
+
+// Context belongs to the workspace owner, not every key that can reach the
+// daemon. Leave secondary clients, profiles and generic data on their private store.
+func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
+	if s.ctx.Paths.Profile != paths.DefaultProfile {
+		return
+	}
+	if enabled := s.cfg.Data.ContextRecords; enabled != nil {
+		if !*enabled {
+			return
+		}
+	} else {
+		if runtime.GOOS != "linux" {
+			return
+		}
+		if info, err := os.Stat("/opt/ac-linux-agent"); err != nil || !info.IsDir() {
+			return
+		}
+	}
+	if a.scope() != "" {
+		set := s.snapshotCreds()
+		if len(set.Entries) != 1 || set.Entries[0].Label != a.clientLabel || set.Entries[0].Key == "" {
+			return
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err == nil && filepath.IsAbs(home) {
+		store.Workspace = &data.Workspace{Dir: filepath.Join(home, "Context"), Label: a.clientLabel, Cache: &s.recordCache}
+	}
+}
+
 func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a authResult) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
@@ -76,6 +126,7 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 		return
 	}
 	store := s.dataStore()
+	s.bindRecordWorkspace(store, a)
 	method := strings.TrimPrefix(r.URL.Path, "/gateway/")
 	respond := func(v any) { writeJSON(w, 200, map[string]any{"ok": true, "data": v}) }
 	// Remote reads are strictly client-owned, including historical shared labels.
@@ -137,12 +188,12 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 		if !decodeDataBody(w, r, &b, 4096) {
 			return
 		}
-		o, e := owned(b.ID)
-		if e != nil {
-			writeDataError(w, e)
-			return
-		}
 		if method == "data.get" {
+			o, e := owned(b.ID)
+			if e != nil {
+				writeDataError(w, e)
+				return
+			}
 			respond(publicDataObject(o))
 			return
 		}
@@ -186,14 +237,21 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 		}
 		respond(map[string]any{"object": object, "upload": u, "import": job})
 	case "data.upload.begin":
-		var b data.UploadRequest
+		var b struct {
+			data.UploadRequest
+			Captured json.RawMessage `json:"capturedAt"`
+		}
 		if !decodeDataBody(w, r, &b, 128<<10) {
+			return
+		}
+		if err := recordCapturedAt(b.Captured, &b.Metadata, store); err != nil {
+			writeDataError(w, err)
 			return
 		}
 		if b.Source == "" {
 			b.Source = "relay"
 		}
-		st, e := data.NewUploads(store).Begin(b, a.clientLabel, s.dataImportIdentity(a.clientLabel))
+		st, e := data.NewUploads(store).Begin(b.UploadRequest, a.clientLabel, s.dataImportIdentity(a.clientLabel))
 		if e != nil {
 			writeDataError(w, e)
 			return
