@@ -115,6 +115,27 @@ func ResolveAppDisplayName(packageName string) string {
 	return packageName
 }
 
+// LocalizedDisplayName translates dictionary matches and package placeholders.
+// Historical records do not distinguish mapped names from device labels.
+func LocalizedDisplayName(pkg, stored, locale string) string {
+	lang, _, _ := strings.Cut(strings.ToLower(locale), "-")
+	if lang != "zh" && lang != "en" {
+		return stored
+	}
+	appNamesOnce.Do(loadAppNames)
+	names, ok := appNames[strings.TrimSpace(pkg)]
+	if !ok || (stored != "" && stored != pkg && stored != names.En && stored != names.Zh) {
+		return stored
+	}
+	if lang == "zh" && names.Zh != "" {
+		return names.Zh
+	}
+	if names.En != "" {
+		return names.En
+	}
+	return names.Zh
+}
+
 // AppNameMapSize 返回已加载的快照条目数（未加载时触发加载）。
 func AppNameMapSize() int {
 	appNamesOnce.Do(loadAppNames)

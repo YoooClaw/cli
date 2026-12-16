@@ -9,8 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/YoooClaw/cli/internal/applocale"
 	"github.com/YoooClaw/cli/internal/assets"
 	"github.com/YoooClaw/cli/internal/webpage"
+	"golang.org/x/text/language"
 )
 
 func assetKind(path string) string {
@@ -111,7 +113,16 @@ func (s *server) handleAssets(w http.ResponseWriter, r *http.Request, kind strin
 		writeAssetError(w, &assets.Error{Status: 400, Code: "INVALID_PARAMS", Message: "Invalid query parameters", Action: "none"})
 		return
 	}
-	response, err := s.assetsReader().Read(r.Context(), kind, params)
+	var locale string
+	if kind == "notifications" {
+		tags, _, parseErr := language.ParseAcceptLanguage(r.Header.Get("Accept-Language"))
+		if parseErr == nil && len(tags) > 0 {
+			locale = tags[0].String()
+		} else {
+			locale, _ = applocale.Read(s.ctx.Paths.State)
+		}
+	}
+	response, err := s.assetsReader().ReadWithLocale(r.Context(), kind, params, locale)
 	if err != nil {
 		writeAssetError(w, err)
 		s.logger.Info(fmt.Sprintf("assets.read kind=%s status=%d code=%s elapsedMs=%d", kind, err.Status, err.Code, time.Since(start).Milliseconds()))

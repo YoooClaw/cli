@@ -156,7 +156,13 @@ func (p *page) add(it Item) bool {
 // Read serves all assets in the authenticated caller's single-owner profile.
 // Source labels remain display metadata and never narrow the result set.
 func (s *Service) Read(ctx context.Context, kind string, values url.Values) (Response, *Error) {
+	return s.ReadWithLocale(ctx, kind, values, "")
+}
+
+// ReadWithLocale selects display labels before applying page byte limits.
+func (s *Service) ReadWithLocale(ctx context.Context, kind string, values url.Values, locale string) (Response, *Error) {
 	req, err := s.request(kind, values)
+	req.locale = locale
 	if err != nil {
 		return Response{}, err
 	}
