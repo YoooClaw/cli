@@ -4,8 +4,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/YoooClaw/cli/internal/applocale"
 )
 
 // appNameMapData 是随二进制分发的「包名 → 应用显示名」快照。
@@ -113,6 +116,24 @@ func ResolveAppDisplayName(packageName string) string {
 		return name
 	}
 	return packageName
+}
+
+// ProfileLocale uses the notification store's own profile, including SDK roots.
+// An unavailable preference must not prevent reading local notifications.
+func ProfileLocale(notificationsDir string) string {
+	state := filepath.Join(filepath.Dir(filepath.Clean(notificationsDir)), "state")
+	locale, _ := applocale.Read(state)
+	return locale
+}
+
+func localizeNotifications(items []StoredNotification, locale string) {
+	if locale == "" {
+		return
+	}
+	for i := range items {
+		n := &items[i]
+		n.AppDisplayName = LocalizedDisplayName(n.AppName, n.AppDisplayName, locale)
+	}
 }
 
 // LocalizedDisplayName translates dictionary matches and package placeholders.

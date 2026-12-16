@@ -233,11 +233,15 @@ func saveMeta(notificationsDir string, m *meta) error {
 	return fsutil.WriteJSON(metaPath(jobDir(notificationsDir, m.ID)), m, fsutil.ConfigFileMode)
 }
 
-func readChunkNotifications(dir, chunkID string) ([]compactNotification, error) {
+func readChunkNotifications(dir, chunkID, locale string) ([]compactNotification, error) {
 	var cf chunkFile
 	exists, err := fsutil.ReadJSON(chunkPath(dir, chunkID), &cf)
 	if err != nil || !exists {
 		return nil, errs.Newf(errs.CodeInvalidArgument, "Corrupt summary job chunk: %s", chunkID)
+	}
+	for i := range cf.Notifications {
+		n := &cf.Notifications[i]
+		n.AppDisplayName = notif.LocalizedDisplayName(n.AppName, n.AppDisplayName, locale)
 	}
 	return cf.Notifications, nil
 }
@@ -447,7 +451,7 @@ func Next(notificationsDir, id string) (map[string]any, error) {
 	}
 
 	c := m.Chunks[idx]
-	notifications, err := readChunkNotifications(dir, c.ID)
+	notifications, err := readChunkNotifications(dir, c.ID, notif.ProfileLocale(notificationsDir))
 	if err != nil {
 		return nil, err
 	}
@@ -515,6 +519,7 @@ func Run(notificationsDir, id string, maxChunks int, includeResult bool) (map[st
 		return nil, errs.Newf(errs.CodeInvalidArgument, "Summary job cancelled: %s", id)
 	}
 	dir := jobDir(notificationsDir, id)
+	locale := notif.ProfileLocale(notificationsDir)
 	processed := make([]any, 0)
 	for i := range m.Chunks {
 		if len(processed) >= maxChunks {
@@ -525,7 +530,7 @@ func Run(notificationsDir, id string, maxChunks int, includeResult bool) (map[st
 		}
 		m.Chunks[i].Status = "in_progress"
 		m.Chunks[i].ClaimedAt = nowIso()
-		notifications, err := readChunkNotifications(dir, m.Chunks[i].ID)
+		notifications, err := readChunkNotifications(dir, m.Chunks[i].ID, locale)
 		if err != nil {
 			return nil, err
 		}

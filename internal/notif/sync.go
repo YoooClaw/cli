@@ -230,6 +230,7 @@ func NextSync(dir string, scope SyncScope) map[string]any {
 
 	window := safeSlice(nextItems, nextStartIndex, nextStartIndex+SyncFetchLimit)
 	notifications := filterNeedsMemory(window)
+	localizeNotifications(notifications, ProfileLocale(dir))
 	endIndex := nextStartIndex + len(window) - 1
 	unprocessedInDate := len(nextItems) - nextStartIndex
 
@@ -281,6 +282,7 @@ func FetchSync(dir, date, maxEndIndexRaw string) (map[string]any, error) {
 		window = window[:SyncFetchLimit]
 	}
 	notifications := filterNeedsMemory(window)
+	localizeNotifications(notifications, ProfileLocale(dir))
 
 	endIndex := lastIndex
 	if len(window) > 0 {

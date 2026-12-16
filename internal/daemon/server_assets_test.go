@@ -288,6 +288,7 @@ func TestNotificationAssetDisplayLanguage(t *testing.T) {
 		fmt.Fprintf(&rows, `{"appName":%q,"appDisplayName":%q,"timestamp":"2026-10-22T00:00:00Z"}`+"\n", pkg, label)
 	}
 	assetFile(t, s.ctx.Paths.Notifications, "2026-10-22.jsonl", rows.Bytes())
+	var latestID string
 	for _, tc := range []struct{ tag, header, want string }{
 		{"zh-CN", "", "飞书"}, {"en-US", "zh-Hans,en;q=0.5", "飞书"}, {"en-US", "", english},
 	} {
@@ -307,5 +308,15 @@ func TestNotificationAssetDisplayLanguage(t *testing.T) {
 		if names[tc.want] != 3 || names["Work Chat"] != 1 {
 			t.Fatal(tc, names)
 		}
+		req = httptest.NewRequest("POST", "/assets/summary?date=2026-10-22&types=notifications", strings.NewReader(`{"method":"GET","body":null}`))
+		req.Header.Set("Accept-Language", tc.header)
+		w = httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		summary := decodeSummaryHTTP(t, w.Code, w.Header(), w.Body.Bytes())
+		latest := summary.Assets["notifications"].Latest
+		if latest == nil || latest.Data["appDisplayName"] != tc.want || latest.RecordID == "" || (latestID != "" && latestID != latest.RecordID) {
+			t.Fatalf("locale %+v, latest %+v, previous ID %s", tc, latest, latestID)
+		}
+		latestID = latest.RecordID
 	}
 }
