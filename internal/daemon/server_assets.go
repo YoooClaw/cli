@@ -106,6 +106,15 @@ func (s *server) handleAssetRequest(w http.ResponseWriter, r *http.Request, kind
 	s.handleAssets(w, r, kind)
 }
 
+func (s *server) notificationLocale(r *http.Request) string {
+	tags, _, err := language.ParseAcceptLanguage(r.Header.Get("Accept-Language"))
+	if err == nil && len(tags) > 0 {
+		return tags[0].String()
+	}
+	locale, _ := applocale.Read(s.ctx.Paths.State)
+	return locale
+}
+
 func (s *server) handleAssets(w http.ResponseWriter, r *http.Request, kind string) {
 	start := time.Now()
 	params, e := url.ParseQuery(r.URL.RawQuery)
@@ -115,12 +124,7 @@ func (s *server) handleAssets(w http.ResponseWriter, r *http.Request, kind strin
 	}
 	var locale string
 	if kind == "notifications" {
-		tags, _, parseErr := language.ParseAcceptLanguage(r.Header.Get("Accept-Language"))
-		if parseErr == nil && len(tags) > 0 {
-			locale = tags[0].String()
-		} else {
-			locale, _ = applocale.Read(s.ctx.Paths.State)
-		}
+		locale = s.notificationLocale(r)
 	}
 	response, err := s.assetsReader().ReadWithLocale(r.Context(), kind, params, locale)
 	if err != nil {

@@ -136,6 +136,7 @@ func QueryWithStats(notificationsDir string, opts QueryOptions) ([]StoredNotific
 		return nil, stats
 	}
 	var results []StoredNotification
+	locale := ProfileLocale(notificationsDir)
 	for _, dateKey := range listDateKeys(notificationsDir) {
 		if opts.FromDateKey != "" && dateKey < opts.FromDateKey {
 			continue
@@ -145,6 +146,7 @@ func QueryWithStats(notificationsDir string, opts QueryOptions) ([]StoredNotific
 		}
 		stats.DaysScanned++
 		items := readDateFile(notificationsDir, dateKey)
+		localizeNotifications(items, locale)
 		sortByTimestampDesc(items)
 		for _, item := range items {
 			stats.ItemsScanned++
@@ -180,6 +182,7 @@ func sortByTimestampDesc(items []StoredNotification) {
 }
 
 func collectMatching(dir string, opts QueryOptions) []StoredNotification {
+	locale := ProfileLocale(dir)
 	keys := listDateKeys(dir)
 	var results []StoredNotification
 	canStop := opts.FromTs == nil && opts.ToTs == nil
@@ -192,6 +195,7 @@ func collectMatching(dir string, opts QueryOptions) []StoredNotification {
 			continue
 		}
 		items := readDateFile(dir, dateKey)
+		localizeNotifications(items, locale)
 		sortByTimestampDesc(items)
 		for _, item := range items {
 			if !MatchesQuery(item, opts) {
@@ -284,7 +288,10 @@ func MatchesAppFilter(item StoredNotification, app string) bool {
 	if filter == "" {
 		return true
 	}
-	candidates := nonEmpty([]string{item.AppName, item.AppDisplayName})
+	// A saved filter can use either dictionary name after a language switch.
+	appNamesOnce.Do(loadAppNames)
+	names := appNames[strings.TrimSpace(item.AppName)]
+	candidates := nonEmpty([]string{item.AppName, item.AppDisplayName, names.Zh, names.En})
 	for _, c := range candidates {
 		if normalizeLookup(c) == filter {
 			return true

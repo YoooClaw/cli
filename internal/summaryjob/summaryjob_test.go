@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/YoooClaw/cli/internal/applocale"
 	"github.com/YoooClaw/cli/internal/notif"
 )
 
@@ -219,5 +220,29 @@ func TestTruncate(t *testing.T) {
 	}
 	if got := truncate("你好世界朋友", 3); got != "你好…" {
 		t.Errorf("rune truncate wrong: %q", got)
+	}
+}
+
+func TestPendingJobLanguageSwitch(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "notifications")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw := `[{"appName":"com.bytedance.ee.lark","appDisplayName":"Feishu - AI Work Platform","title":"Meeting","timestamp":"2026-06-16T10:00:00Z"}]`
+	if err := os.WriteFile(filepath.Join(dir, "2026-06-16.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := createJob(t, dir, 3)
+	if err := applocale.Save(filepath.Join(root, "state"), "zh-CN"); err != nil {
+		t.Fatal(err)
+	}
+	next, err := Next(dir, id)
+	if err != nil || next["notifications"].([]compactNotification)[0].AppDisplayName != "飞书" {
+		t.Fatal(next, err)
+	}
+	result, err := Run(dir, id, 1, true)
+	if err != nil || !strings.Contains(result["markdown"].(string), "飞书") {
+		t.Fatal(result, err)
 	}
 }
