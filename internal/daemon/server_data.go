@@ -37,7 +37,7 @@ func writeDataError(w http.ResponseWriter, e error) {
 		status = 429
 	case "IMPORT_UNAVAILABLE", "UPLOAD_UNAVAILABLE":
 		status = 503
-	case "IDEMPOTENCY_CONFLICT":
+	case "IDEMPOTENCY_CONFLICT", "RECORD_CONFLICT":
 		status = 409
 	}
 	writeJSON(w, status, map[string]any{"ok": false, "error": map[string]any{"code": code, "message": message}})
@@ -87,13 +87,19 @@ func (s *server) handleData(w http.ResponseWriter, r *http.Request, a authResult
 		return
 	}
 	if path == "/gateway/data.write" && r.Method == http.MethodPost {
+		s.bindRecordWorkspace(store, a)
 		var body struct {
 			data.Metadata
-			ContentBase64 *string `json:"contentBase64"`
+			Captured      json.RawMessage `json:"capturedAt"`
+			ContentBase64 *string         `json:"contentBase64"`
 		}
 		limit := store.Config.MaxInlineBytes
 		maxBody := base64.StdEncoding.EncodedLen(int(limit)) + 128*1024
 		if !decodeDataBody(w, r, &body, int64(maxBody)) {
+			return
+		}
+		if err := recordCapturedAt(body.Captured, &body.Metadata, store); err != nil {
+			writeDataError(w, err)
 			return
 		}
 		if body.ContentBase64 == nil {

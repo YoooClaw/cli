@@ -92,6 +92,7 @@ type index struct {
 	Keys    map[string]string `json:"idempotencyKeys"`
 }
 type Store struct {
+	Workspace *Workspace
 	// OnCommit observes newly saved object records after releasing the store lock.
 	// Blob reuse still commits a record; idempotent replay does not call this hook.
 	OnCommit func(Object)
@@ -240,7 +241,7 @@ type PutResult struct {
 }
 
 func (s *Store) Put(r io.Reader, m Metadata, label string) (PutResult, error) {
-	return s.put(r, m, label, s.Config.MaxObjectBytes)
+	return s.put(r, m, label, s.Config.MaxObjectBytes, nil)
 }
 
 // ImportFile commits an already-downloaded private staging file. Network I/O never holds the store lock.
@@ -250,16 +251,16 @@ func (s *Store) ImportFile(path string, m Metadata, label string) (PutResult, er
 		return PutResult{}, e
 	}
 	defer f.Close()
-	return s.put(f, m, label, s.Config.MaxImportBytes)
+	return s.put(f, m, label, s.Config.MaxImportBytes, nil)
 }
-func (s *Store) put(r io.Reader, m Metadata, label string, maxBytes int64) (result PutResult, err error) {
+func (s *Store) put(r io.Reader, m Metadata, label string, maxBytes int64, expected *UploadRequest) (result PutResult, err error) {
 	var committed *Object
 	defer func() {
 		if committed != nil && s.OnCommit != nil {
 			s.OnCommit(*committed)
 		}
 	}()
-	if e := validate(&m); e != nil {
+	if e := s.validateMetadata(&m); e != nil {
 		return result, e
 	}
 	if label == "" {
@@ -276,6 +277,13 @@ func (s *Store) put(r io.Reader, m Metadata, label string, maxBytes int64) (resu
 			}
 		}
 	}()
+	if s.workspaceSource(m.Source) {
+		result, err = s.publishRecord(r, m, label, maxBytes, expected)
+		if err == nil && !result.Deduped {
+			committed = &result.Data
+		}
+		return
+	}
 	for _, p := range []string{s.Dir, filepath.Join(s.Dir, "tmp"), filepath.Join(s.Dir, "blobs")} {
 		if err = fsutil.EnsureDir(p, 0700); err != nil {
 			return
@@ -469,6 +477,10 @@ func Visible(label, scope string) bool {
 	return clientlabel.Visible(label, scope)
 }
 func (s *Store) Show(id, scope string) (Object, error) {
+	if s.Workspace != nil && recordID.MatchString(id) && (scope == "" || scope == s.Workspace.Label) {
+		o, _, err := s.workspaceGet(id, 0, 0)
+		return o, err
+	}
 	x, e := s.read()
 	if e != nil {
 		return Object{}, e
@@ -682,7 +694,21 @@ func (s *Store) List(f Filter) (Page, error) {
 	if !from.IsZero() && !to.IsZero() && from.After(to) {
 		return p, Error("INVALID_PARAMS", "from is after to")
 	}
-	x, e := s.read()
+	var x index
+	var root *os.Root
+	if s.workspaceSource(f.Source) {
+		root, e = s.Workspace.root(false)
+		if os.IsNotExist(e) {
+			return p, nil
+		}
+		if e != nil {
+			return p, e
+		}
+		defer root.Close()
+		x.Objects, e = s.records(root)
+	} else {
+		x, e = s.read()
+	}
 	if e != nil {
 		return p, e
 	}
@@ -704,7 +730,7 @@ func (s *Store) List(f Filter) (Page, error) {
 			return p, Error("INVALID_PARAMS", "invalid cursor")
 		}
 		parts := strings.Split(string(b), "|")
-		if len(parts) != 2 || parts[0] != binding || !uuidRE.MatchString(parts[1]) {
+		if len(parts) != 2 || parts[0] != binding || !(uuidRE.MatchString(parts[1]) || root != nil && recordID.MatchString(parts[1])) {
 			return p, Error("INVALID_PARAMS", "cursor does not match filters")
 		}
 		after = parts[1]
@@ -749,7 +775,7 @@ func (s *Store) List(f Filter) (Page, error) {
 			}
 		}
 		if recordSearch != nil {
-			ok, err := s.recordMatches(o, recordSearch)
+			ok, err := s.recordMatches(o, recordSearch, root)
 			if err != nil {
 				return p, err
 			}
@@ -764,6 +790,14 @@ func (s *Store) List(f Filter) (Page, error) {
 		if len(p.Items) == f.Limit {
 			p.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(binding + "|" + p.Items[len(p.Items)-1].ID))
 			break
+		}
+		if root != nil {
+			if err := s.Workspace.hydrate(root, &o, false); err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				return p, err
+			}
 		}
 		p.Items = append(p.Items, o)
 	}
