@@ -556,7 +556,9 @@ yoooclaw recording events --id <recording-id> --watch
 
 ### 通过 Relay 分享
 
-Agent 通过 `yc share` 查询企业分享，无需启动 daemon。`yc share list --date today` 查看今天收到的分享，`yc share count --scope sent` 统计已发送数量。`yc share list --keyword 星河` 按标题、分享人或文本正文搜索，不搜索文件内容。`yc share get <assetId>` 按需取正文，`--recipients` 查看可见接收人。`yc share download <assetId>` 返回校验后的临时文件路径，使用 `--output <新文件>` 可另存。`yc share status <requestId>` 查询本人发起的文件任务，需 Pixiu 支持 Agent 进度接口。
+Agent 通过 `yc share` 查询企业分享，无需启动 daemon。`yc share overview --date today --tz Asia/Shanghai` 按“我收到的”和“我发出的”分组，组织管理员还会看到“其他同事的分享”。普通成员的结果省略 `others`。收件按首次收到时间筛选，发件及组织记录按创建时间筛选。按分享 ID 去重，同一条记录只计一次。`total` 和分组 `count` 覆盖全部匹配项，`--limit`（默认 20）和 `--offset` 按组分页。只查数量时加 `--count-only`。
+
+`yc share list --date today` 查看今天收到的分享，`yc share count --scope sent` 统计已发送数量。管理员用 `yc share list --scope organization` 或 `yc share count --scope organization` 查询或统计本组织全部分享，查看详情和下载时带 `--organization`。`--scope public` 仅查全员可见的分享。`yc share list --keyword 星河` 按标题、分享人或文本正文搜索，不搜索文件内容。`yc share get <assetId>` 按需取正文，`--recipients` 查看可见接收人。`yc share download <assetId>` 返回校验后的临时文件路径，使用 `--output <新文件>` 可另存。`yc share status <requestId>` 查询本人发起的文件任务，需 Pixiu 支持 Agent 进度接口。
 
 两种分享均须由 APP 生成 `requestId`（UUID）。网络重试沿用原 ID 和原参数，主动再次分享使用新 ID。参数冲突返回 `REQUEST_CONFLICT`。`recordings.share` 必须传 `recordingId` 和 `sourceType`（`mobile_app` 或 `capture_app`），仅分享 Markdown 总结。APP 直接 POST 到 `/api/message/messageBridge/send`，`path` 填 `gateway/recordings.share` 或 `gateway/files.share`，`payload` 填业务参数 JSON 字符串。解析响应 `data.body` 并检查 `ok`。必填 `shareScope`，可选 `organization`（仅管理员审阅）、`members`（指定成员）、`all`（全组织可见）。仅 `members` 传 `shareTo`（1–100 项）。组织与个人混选按 `members` 提交。管理员可审阅所有分享。转发已收到的资产由 APP 直接调用 Pixiu。
 

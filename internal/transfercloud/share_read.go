@@ -97,7 +97,10 @@ func (c *ShareClient) read(ctx context.Context, path string, out any) error {
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&reason)
-		if reason.Error == "当前账号未加入任何组织" {
+		switch reason.Error {
+		case "需要本组织管理员身份":
+			return errs.New(shareAdminRequired, "查看全组织分享需要本组织管理员权限")
+		case "当前账号未加入任何组织":
 			return errs.New("YOOOCLAW_SHARE_NO_ORGANIZATION", "当前账号未加入任何组织，请先加入企业并激活数字员工")
 		}
 		return errs.New("YOOOCLAW_SHARE_FORBIDDEN", "当前账号无权访问，请检查成员状态和查看范围")
@@ -155,6 +158,9 @@ func (c *ShareClient) walkShares(ctx context.Context, f ShareFilter, visit func(
 			Cursor string       `json:"next_cursor"`
 		}
 		if err := c.read(ctx, "/assets?"+q.Encode(), &page); err != nil {
+			if len(seen) > 0 && adminRequired(err) {
+				return errs.New("YOOOCLAW_SHARE_FORBIDDEN", "查询期间组织权限发生变化，请重新查询")
+			}
 			return err
 		}
 		// A legacy server may silently ignore scope. Never interpret its mixed list as an inbox.
