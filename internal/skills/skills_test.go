@@ -67,6 +67,7 @@ func TestList(t *testing.T) {
 		"yoooclaw-context-to-memory",
 		"yoooclaw-data",
 		"yoooclaw-data-transfer",
+		"yoooclaw-knowledge",
 		"yoooclaw-light",
 		"yoooclaw-media-generate",
 		"yoooclaw-share",

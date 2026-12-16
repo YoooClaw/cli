@@ -48,6 +48,7 @@ func newRootCmd() *cobra.Command {
 		newLightruleCmd(),
 		newTodoCmd(),
 		newShareCmd(),
+		newKnowledgeCmd(),
 		newRemindersCmd(),
 		newTunnelCmd(),
 		newGatewayCmd(),

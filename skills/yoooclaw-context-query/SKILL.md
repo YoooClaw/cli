@@ -36,6 +36,7 @@ Do not infer reply language from previous messages, source content, command outp
 - Location history: read `references/locations.md`.
 - Health metrics/trends, sleep, medication, workouts, intake and moods: read `references/health-data.md`.
 - Enterprise shares, including summaries or files shared by colleagues: use `yoooclaw-share`.
+- Company policies, products, contracts, or other organization knowledge (“公司规定/知识库”): use `yoooclaw-knowledge`.
 - Notifications/messages, senders, apps, recent/unread summaries: read `references/notifications.md`.
 - Voice input, dictation/口述 history, or “我刚才说了什么”: read `references/voice-input.md`.
 - Phone/meeting recordings, recording transcripts, or “录音里说了什么”: read `references/recordings.md`.
