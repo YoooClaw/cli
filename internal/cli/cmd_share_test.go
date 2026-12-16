@@ -35,3 +35,27 @@ func TestShareFilters(t *testing.T) {
 		}
 	}
 }
+
+func TestShareOverviewFlags(t *testing.T) {
+	now := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
+	cmd, _, _ := newShareCmd().Find([]string{"overview"})
+	if err := cmd.ParseFlags([]string{"--date", "today", "--tz", "Asia/Shanghai", "--keyword", " 项目 ", "--limit", "3", "--offset", "6"}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := shareFilter(cmd, now)
+	if err != nil || f.Scope != "" || f.Keyword != "项目" || f.Limit != 3 || f.Offset != 6 || !f.From.Equal(time.Date(2026, 12, 15, 16, 0, 0, 0, time.UTC)) || f.To.Sub(f.From) != 24*time.Hour {
+		t.Fatal(f, err)
+	}
+	if cmd.Flags().Lookup("scope") != nil {
+		t.Fatal("overview must derive scopes from account permissions")
+	}
+	for _, args := range [][]string{{"--count-only", "--limit", "1"}, {"--count-only", "--all"}, {"--count-only", "--offset", "5"}, {"--limit", "0"}} {
+		cmd, _, _ := newShareCmd().Find([]string{"overview"})
+		if err := cmd.ParseFlags(args); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := shareFilter(cmd, now); err == nil {
+			t.Errorf("accepted %v", args)
+		}
+	}
+}

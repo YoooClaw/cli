@@ -14,6 +14,7 @@ import (
 func newShareCmd() *cobra.Command {
 	root := &cobra.Command{Use: "share", Short: "查询企业分享、阅读正文和下载附件（无需 daemon）"}
 	for _, spec := range []struct{ use, short string }{
+		{"overview", "分组汇总我收到的、我发出的和管理员可见的其他分享"},
 		{"list", "按时间从新到旧列出分享"},
 		{"count", "统计全部匹配分享的条数"},
 		{"get <assetId>", "阅读一条分享的正文或文件说明"},
@@ -23,9 +24,13 @@ func newShareCmd() *cobra.Command {
 		cmd := &cobra.Command{Use: spec.use, Short: spec.short, Args: cobra.ExactArgs(1), RunE: run(shareRun)}
 		f := cmd.Flags()
 		switch cmd.Name() {
-		case "list", "count":
+		case "list", "count", "overview":
 			cmd.Args = cobra.NoArgs
-			f.String("scope", "received", "received 收到、direct 定向收到、sent 已发送、public 全员可见、organization 管理员审阅")
+			if cmd.Name() == "overview" {
+				f.Bool("count-only", false, "只返回去重后的总数和各组条数")
+			} else {
+				f.String("scope", "received", "received 收到、direct 定向收到、sent 已发送、public 全员可见、organization 本组织全部分享（仅管理员）")
+			}
 			f.String("category", "", "text 或 file")
 			f.String("sender", "", "发送人显示名包含的文字")
 			f.String("keyword", "", "搜索标题、分享人或文本正文，不搜文件内容，最多 100 个字符")
@@ -34,13 +39,17 @@ func newShareCmd() *cobra.Command {
 			f.String("to", "", "终点（不含），YYYY-MM-DD 或 RFC3339")
 			f.String("tz", "", "日历日期所在时区，如 Asia/Shanghai，默认本机时区")
 			addLastDaysFlag(cmd)
-			if cmd.Name() == "list" {
-				f.Int("limit", 20, "最多返回的条数，默认 20")
-				f.Int("offset", 0, "跳过已匹配的条数")
+			if cmd.Name() != "count" {
+				prefix := ""
+				if cmd.Name() == "overview" {
+					prefix = "每组"
+				}
+				f.Int("limit", 20, prefix+"最多返回的条数")
+				f.Int("offset", 0, prefix+"跳过已匹配的条数")
 				f.Bool("all", false, "返回全部匹配项")
 			}
 		case "get", "download":
-			f.Bool("organization", false, "以组织管理员身份审阅")
+			f.Bool("organization", false, "读取 --scope organization 查到的分享（仅管理员）")
 			if cmd.Name() == "get" {
 				f.Bool("recipients", false, "仅查看可见的分享范围和接收人姓名，省略正文")
 			} else {
@@ -55,7 +64,11 @@ func newShareCmd() *cobra.Command {
 func shareFilter(cmd *cobra.Command, now time.Time) (transfercloud.ShareFilter, error) {
 	f := transfercloud.ShareFilter{Scope: flagStr(cmd, "scope"), Category: flagStr(cmd, "category"), Sender: strings.TrimSpace(flagStr(cmd, "sender")), Keyword: strings.TrimSpace(flagStr(cmd, "keyword"))}
 	bad := func(msg string) (transfercloud.ShareFilter, error) { return f, errs.New(errs.CodeInvalidArgument, msg) }
-	if cmd.Name() == "list" {
+	if flagBool(cmd, "count-only") {
+		if cmd.Flags().Changed("limit") || cmd.Flags().Changed("offset") || flagBool(cmd, "all") {
+			return bad("--count-only 不能和 --limit、--offset 或 --all 同时使用")
+		}
+	} else if cmd.Name() == "list" || cmd.Name() == "overview" {
 		f.Limit, _ = cmd.Flags().GetInt("limit")
 		f.Offset, _ = cmd.Flags().GetInt("offset")
 		if f.Limit < 1 || f.Offset < 0 {
@@ -143,6 +156,9 @@ func shareRun(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, erro
 	f, err := shareFilter(cmd, time.Now())
 	if err != nil {
 		return nil, err
+	}
+	if cmd.Name() == "overview" {
+		return c.Overview(cmd.Context(), f, flagBool(cmd, "count-only"))
 	}
 	if cmd.Name() == "count" {
 		n, err := c.CountShares(cmd.Context(), f)

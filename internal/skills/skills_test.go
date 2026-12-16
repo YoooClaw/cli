@@ -102,6 +102,30 @@ func TestContextQueryDescriptionRoutesLiveNews(t *testing.T) {
 	t.Fatal("yoooclaw-context-query not found")
 }
 
+func TestShareSkillScopes(t *testing.T) {
+	t.Parallel()
+	body, err := fs.ReadFile(assets.SkillsFS, "skills/yoooclaw-share/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, description := parseSkillMeta(string(body))
+	for _, trigger := range []string{"全组织", "收到", "发出", "根据分享内容"} {
+		if !strings.Contains(description, trigger) {
+			t.Errorf("missing share trigger %q", trigger)
+		}
+	}
+	for _, flag := range []string{
+		"overview --date today", "--count-only", "received", "sent", "others",
+		"--scope organization", "--scope received", "--scope public",
+		"`id` 作为 `<assetId>`", "`get <assetId>` 读取 `content`", "`download <assetId>`", "`path`",
+		"get <assetId> --organization", "download <assetId> --organization", "YOOOCLAW_SHARE_ADMIN_REQUIRED",
+	} {
+		if !strings.Contains(string(body), flag) {
+			t.Errorf("share skill missing %q", flag)
+		}
+	}
+}
+
 func TestLightSkillRoutesScreenDisplay(t *testing.T) {
 	t.Parallel()
 	bundled, err := List()

@@ -3,6 +3,7 @@ package transfercloud
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/YoooClaw/cli/internal/errs"
 )
 
 func shareServer(t *testing.T, h http.HandlerFunc) *ShareClient {
@@ -96,6 +99,52 @@ func TestShareReadAcrossPages(t *testing.T) {
 	}
 	if n, err := c.CountShares(t.Context(), f); err != nil || n != 2 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestShareOrganizationScope(t *testing.T) {
+	c := shareServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("scope") != "organization" {
+			t.Error("lost organization scope", r.URL)
+		}
+		switch r.URL.Query().Get("cursor") {
+		case "":
+			fmt.Fprintf(w, `{"scope":"organization","assets":[%s],"has_more":true,"next_cursor":"next"}`, sentText)
+		case "next":
+			own := strings.NewReplacer(`"ast_1"`, `"ast_2","mine":true`, `"members"`, `"organization"`).Replace(sentText)
+			fmt.Fprintf(w, `{"scope":"organization","assets":[%s],"has_more":false}`, own)
+		default:
+			t.Error("unexpected cursor", r.URL)
+		}
+	})
+	f := ShareFilter{Scope: "organization"}
+	list, err := c.ListShares(t.Context(), f)
+	if err != nil || len(list.Items) != 2 || list.Items[0].ID != "ast_1" || list.Items[1].ID != "ast_2" || list.More {
+		t.Fatal(list, err)
+	}
+	if n, err := c.CountShares(t.Context(), f); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+}
+
+func TestShareOrganizationDenied(t *testing.T) {
+	for reason, code := range map[string]string{
+		"需要本组织管理员身份":  "YOOOCLAW_SHARE_ADMIN_REQUIRED",
+		"当前账号未加入任何组织": "YOOOCLAW_SHARE_NO_ORGANIZATION",
+		"其他原因":        "YOOOCLAW_SHARE_FORBIDDEN",
+	} {
+		c := shareServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("scope") != "organization" {
+				t.Error("must not silently change scope", r.URL)
+			}
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprintf(w, `{"error":%q}`, reason)
+		})
+		_, err := c.CountShares(t.Context(), ShareFilter{Scope: "organization"})
+		var failure *errs.Error
+		if !errors.As(err, &failure) || failure.Code != code {
+			t.Errorf("expected %s for %q, got %v", code, reason, err)
+		}
 	}
 }
 
