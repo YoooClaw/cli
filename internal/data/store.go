@@ -646,8 +646,6 @@ type Filter struct {
 	Type, Source, Client, From, To, Query, Cursor, Scope string
 	Tags                                                 []string
 	Limit                                                int
-	// RecordQuery is the App picker search. Query retains the local data command's metadata search.
-	RecordQuery string `json:",omitempty"`
 }
 type Page struct {
 	OK         bool     `json:"ok"`
@@ -709,18 +707,8 @@ func (s *Store) List(f Filter) (Page, error) {
 		}
 		after = parts[1]
 	}
-	var recordSearch *regexp.Regexp
-	if f.RecordQuery != "" {
-		recordSearch, e = regexp.Compile("(?i)" + regexp.QuoteMeta(f.RecordQuery))
-		if e != nil {
-			return p, Error("INVALID_PARAMS", "invalid search query")
-		}
-	}
 	passed := after == ""
 	for _, o := range x.Objects {
-		if !passed && o.ID != after {
-			continue // Don't read previous pages' text again.
-		}
 		if !Visible(o.ClientLabel, f.Scope) || f.Type != "" && o.Format != f.Type || f.Source != "" && o.Source != f.Source || f.Client != "" && o.ClientLabel != f.Client || !from.IsZero() && o.CreatedAt.Before(from) || !to.IsZero() && o.CreatedAt.After(to) {
 			continue
 		}
@@ -736,29 +724,17 @@ func (s *Store) List(f Filter) (Page, error) {
 				match = false
 			}
 		}
-		if !match {
+		text := o.Title + "\n" + o.Name + "\n" + strings.Join(o.Tags, "\n") + "\n" + o.Note
+		if o.Preview != nil {
+			text += "\n" + *o.Preview
+		}
+		if !match || !strings.Contains(strings.ToLower(text), strings.ToLower(f.Query)) {
 			continue
 		}
-		if f.Query != "" {
-			text := o.Title + "\n" + o.Name + "\n" + strings.Join(o.Tags, "\n") + "\n" + o.Note
-			if o.Preview != nil {
-				text += "\n" + *o.Preview
-			}
-			if !strings.Contains(strings.ToLower(text), strings.ToLower(f.Query)) {
-				continue
-			}
-		}
-		if recordSearch != nil {
-			ok, err := s.recordMatches(o, recordSearch)
-			if err != nil {
-				return p, err
-			}
-			if !ok {
-				continue
-			}
-		}
 		if !passed {
-			passed = true
+			if o.ID == after {
+				passed = true
+			}
 			continue
 		}
 		if len(p.Items) == f.Limit {

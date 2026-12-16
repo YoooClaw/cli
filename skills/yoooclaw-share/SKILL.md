@@ -11,7 +11,7 @@ description: 查询收到的分享和我发出的分享。用户问“今天同�
 
 - 已有资产 ID 时直接读取。只有文件分享请求 UUID 时用 `status <requestId>`。仅 `completed` 表示已分享，可用返回的 `assetId` 继续读取。其他状态报告当前进度或失败原因。
 - 只问条数时用 `count` 和相同筛选条件。列举或查找用 `list`，例如 `list --date today --tz Asia/Shanghai`。默认查收到的分享，包含全员分享。用户只问定向收件时用 `--scope direct`，自己发的用 `--scope sent`，公开给全员的用 `--scope public`。仅在明确要求管理员审阅时使用 `--scope organization`，后续读取和下载同一条时带 `--organization`。
-- 按用户时区确定日期，`--from` 含起点，`--to` 不含终点。只查分享人用 `--sender`，匹配标题、分享人或文本正文用 `--keyword`，文件内容不参与匹配。仅查文件用 `--category file`。
+- 按用户时区确定日期，`--from` 含起点，`--to` 不含终点。只查分享人用 `--sender`，匹配标题或分享人用 `--keyword`，正文关键词需要先限定范围再逐条读取。仅查文件用 `--category file`。
 - 最近 N 条用 `--limit N`。要求完整范围时保持筛选条件，若有 `more=true`，用 `--offset` 跳过已处理的条数，直到不再有更多项。中途失败说明已覆盖范围。多个同名候选无法区分时，按发送人和时间请用户选择。
 
 ## 按需读取
