@@ -159,7 +159,7 @@ yoooclaw skills install --agent claude   # Claude Code
 | `yoooclaw-media-generate`     | 使用 Python 3 生成图片和最长 30 秒的视频；从 `~/.config/yoooclaw/credentials` 读取 `MODEL_PROXY_API_KEY` |
 | `yoooclaw-context-query`        | 查询最新通知、日程、位置、健康统计、语音输入、录音/转写、已抓取网页、同步图片及跨来源本地上下文的唯一查询 Skill |
 | `yoooclaw-context-to-memory` | 从通知、日程、位置、健康与网页提炼有来源的记忆，验证持久写入后确认精确批次 |
-| `yoooclaw-knowledge`            | 通过 `yoooclaw knowledge` 查询本组织知识库，回答带出处 |
+| `yoooclaw-knowledge`            | 通过 `yoooclaw knowledge` 查询本组织知识库并回答问题，按需注明出处 |
 | `yoooclaw-voice-hotwords`       | 查看、添加和删除云端语音识别热词 |
 | `yoooclaw-light`                | 通过独立 CLI 播放一次性灯效并管理「通知 → 灯效」持久规则 |
 | `yoooclaw-todo`                 | 个人待办的查询、创建、修改、完成 / 恢复与删除；泛指日程 / 待办时默认使用，删除前确认 |
