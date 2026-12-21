@@ -114,7 +114,14 @@ func (s *Store) Content(id, scope string, offset int64, limit int) (ContentChunk
 	// Serialize with delete/GC so the selected object remains readable during the range.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o, err := s.Show(id, scope)
+	if o, b, ok, err := s.legacyGet(id, scope, offset, limit); ok {
+		if err != nil {
+			return ContentChunk{}, err
+		}
+		next := offset + int64(len(b))
+		return ContentChunk{id, o.SHA256, o.SizeBytes, offset, next, next == o.SizeBytes, base64.StdEncoding.EncodeToString(b)}, nil
+	}
+	o, err := s.privateShow(id, scope)
 	if err != nil {
 		return ContentChunk{}, err
 	}

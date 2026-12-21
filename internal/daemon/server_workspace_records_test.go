@@ -37,7 +37,7 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 		return call("data.list", map[string]any{"source": data.RecordSource, "limit": 1, "query": query, "cursor": cursor})
 	}
 	get := func(id string) map[string]any { return call("data.get", map[string]string{"id": id}) }
-	// No migration and no destructive changes to previous records.
+	// Without the daemon migration worker a gateway request alone never moves data.
 	old, err := s.dataStore().Put(strings.NewReader("private"), data.Metadata{Source: data.RecordSource, Name: "old.txt"}, "a")
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestWorkspaceUpload(t *testing.T) {
 func TestWorkspaceGatewayBoundaries(t *testing.T) {
 	s, dir := newWorkspaceServer(t)
 	// Use auto-detection when this suite runs on a Wuying host.
-	if info, err := os.Stat("/opt/ac-linux-agent"); err == nil && info.IsDir() && runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" && wuyingRecordHost("/") {
 		s.cfg.Data.ContextRecords = nil
 	}
 	call := func(method string, b any) map[string]any {

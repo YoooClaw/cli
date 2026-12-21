@@ -150,7 +150,8 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 		defer releaseRelayConsumer()
 	}
 
-	if err := data.New(ctx.Paths.Data, cfg.Data).Init(); err != nil {
+	recordCache := new(data.RecordCache)
+	if err := data.New(ctx.Paths.Data, cfg.Data).InitWithRecordCache(recordCache); err != nil {
 		return err
 	}
 	storage := notif.NewStorage(ctx.Paths.Notifications, notif.PluginConfig{
@@ -175,7 +176,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 	}
 
 	srv := &server{
-		ctx: ctx, cfg: cfg, logger: logger, st: st, storage: storage,
+		ctx: ctx, cfg: cfg, logger: logger, st: st, storage: storage, recordCache: recordCache,
 		recordingStorage: recordingStorage, recordingEventLog: recordingEventLog,
 		captureRecordingStorage: captureRecordingStorage, captureRecordingEventLog: recording.NewEventLog(captureRoot),
 		locationStorage:   location.NewStorage(ctx.Paths.Locations),
@@ -273,6 +274,8 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 		logger.Info(fmt.Sprintf("[recording-recovery] 已恢复 %d 个缺失音频任务", count))
 	}
 
+	stopMigration := srv.startRecordMigration()
+	defer stopMigration()
 	if err := srv.startDataImports(); err != nil {
 		return err
 	}
@@ -293,6 +296,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	srv.shutdown = func(reason string) {
 		srv.shutdownOnce.Do(func() {
+			stopMigration()
 			logger.Info("daemon 退出（" + reason + "）")
 			diagnostics.Write(root, "info", "daemon.shutdown", map[string]any{"profile": ctx.Profile, "reason": reason})
 			if sup := srv.supervisor(); sup != nil {
@@ -332,7 +336,8 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 }
 
 type server struct {
-	recordCache             data.RecordCache
+	wakeRecordMigration     func()
+	recordCache             *data.RecordCache
 	runningShares           sync.Map
 	contextOnce             sync.Once
 	contextDelivery         chan struct{}
@@ -577,6 +582,9 @@ func (s *server) reloadCredentials() (creds.CredentialSet, relay.ApplyResult) {
 	began := time.Now()
 	s.logger.Info(diagnostics.Message("credentials.reload_begin", map[string]any{"profile": s.ctx.Profile}))
 	set := creds.ResolveAPIKeyEntries()
+	if s.wakeRecordMigration != nil {
+		defer s.wakeRecordMigration()
+	}
 	relayResult := relay.ApplyResult{}
 	s.shareMu.Lock()
 	defer s.shareMu.Unlock()

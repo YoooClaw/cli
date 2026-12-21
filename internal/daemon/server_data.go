@@ -45,6 +45,10 @@ func writeDataError(w http.ResponseWriter, e error) {
 func (s *server) dataStore() *data.Store {
 	store := data.New(s.ctx.Paths.Data, s.cfg.Data)
 	store.OnCommit = func(o data.Object) {
+		if s.wakeRecordMigration != nil && o.Source == data.RecordSource && o.BlobPath != "" {
+			s.recordCache.LegacyCommitted()
+			s.wakeRecordMigration()
+		}
 		s.publishContext("data", "append", o.ClientLabel, 1, false, "objects", contextevent.Details{Revision: o.SHA256}, o.ID)
 	}
 	return store

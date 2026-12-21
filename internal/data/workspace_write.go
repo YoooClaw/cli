@@ -26,6 +26,7 @@ type pendingRecord struct {
 	Object Object
 }
 type recordIndex struct {
+	Legacy  map[string]legacyRecord `json:",omitempty"`
 	Files   map[string]Object
 	Keys    map[string]recordReceipt
 	Pending *pendingRecord
@@ -268,6 +269,11 @@ func (s *Store) publishRecord(reader io.Reader, m Metadata, label string, limit 
 		if old == nil || old.SHA256 != hash {
 			return result, Error("IDEMPOTENCY_CONFLICT", "record changed or key already used")
 		}
+		return PutResult{OK: true, Data: *old, Deduped: true}, nil
+	}
+	if old, err := s.legacyReplay(label, m.IdempotencyKey, hash); err != nil {
+		return result, err
+	} else if old != nil {
 		return PutResult{OK: true, Data: *old, Deduped: true}, nil
 	}
 	if err = f.Sync(); err != nil {
