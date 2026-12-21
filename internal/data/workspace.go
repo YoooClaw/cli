@@ -24,7 +24,7 @@ var (
 	recordID   = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-// Workspace is bound to a single authorized gateway request. Only records use
+// Workspace is bound to one authorized desktop owner. Only records use
 // this directory. Generic objects, uploads in progress and receipts stay private.
 type Workspace struct {
 	// Nonempty only for a bound desktop with automatic legacy migration.
@@ -235,6 +235,18 @@ func (s *Store) records(r *os.Root, x recordIndex, aliases map[string]string) ([
 	return items, nil
 }
 
+// For metadata searches only sample the same prefix used by digest. Hash
+// the whole file only if it lands on the requested page.
+func previewContains(root *os.Root, name, query string) bool {
+	f, _, err := openRecord(root, name)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 2048))
+	return err == nil && strings.Contains(strings.ToLower(strings.ToValidUTF8(string(b), "")), strings.ToLower(query))
+}
+
 // File metadata is cheap to sort and filter. Only hash the selected page.
 func (w *Workspace) hydrate(r *os.Root, o *Object, force bool) error {
 	f, info, err := openRecord(r, o.Name)
@@ -294,6 +306,7 @@ func (s *Store) workspaceRead(id string, offset int64, limit int, alias *legacyR
 			original = Object{}
 		}
 		o = w.describe(name, info, original)
+		o.recordInfo = info
 	} else {
 		o.ID, o.SizeBytes = id, info.Size()
 	}
@@ -306,4 +319,33 @@ func (s *Store) workspaceRead(id string, offset int64, limit int, alias *legacyR
 		return o, nil, Error("RECORD_CONFLICT", "record changed while reading")
 	}
 	return o, b, nil
+}
+
+// OpenLocal opens the exact regular file seen by Show. In particular, never
+// resolve a workspace name through the private blob store by content hash.
+func (s *Store) OpenLocal(o Object) (*os.File, error) {
+	if o.BlobPath != "" {
+		path, err := s.Path(o)
+		if err != nil {
+			return nil, err
+		}
+		return os.Open(path)
+	}
+	if s.Workspace == nil || o.recordInfo == nil {
+		return nil, Error("NOT_FOUND", "record not opened by Show")
+	}
+	root, err := s.Workspace.root(false)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, info, err := openRecord(root, o.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !unchanged(o.recordInfo, info) {
+		f.Close()
+		return nil, Error("RECORD_CONFLICT", "record changed while opening")
+	}
+	return f, nil
 }

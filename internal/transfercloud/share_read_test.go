@@ -281,3 +281,25 @@ func TestShareDownloadRejectsPartialCorruptAndExisting(t *testing.T) {
 		t.Fatal("existing file changed")
 	}
 }
+
+func TestCountFileSharesKeepsCategoryOnEveryPage(t *testing.T) {
+	c := shareServer(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("category") != "file" || q.Get("scope") != "received" {
+			t.Errorf("unexpected filters: %v", q)
+		}
+		const file = `{"kind":"share","category":"file","share_scope":"members","id":"%s","file":{"name":"report.pdf"}}`
+		switch q.Get("cursor") {
+		case "":
+			fmt.Fprintf(w, `{"scope":"received","assets":[%s],"has_more":true,"next_cursor":"second"}`, fmt.Sprintf(file, "ast_1"))
+		case "second":
+			fmt.Fprintf(w, `{"scope":"received","assets":[%s],"has_more":false}`, fmt.Sprintf(file, "ast_2"))
+		default:
+			t.Error("unexpected cursor")
+		}
+	})
+	n, err := c.CountShares(t.Context(), ShareFilter{Scope: "received", Category: "file"})
+	if err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+}

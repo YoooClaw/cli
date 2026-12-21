@@ -59,3 +59,23 @@ func TestShareOverviewFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestShareCountCategories(t *testing.T) {
+	for _, category := range []string{"file", "text", ""} {
+		args := []string{"count", "--scope", "received", "--date", "today"}
+		if category != "" {
+			args = append(args, "--category", category)
+		}
+		cmd, flags, err := newShareCmd().Find(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.ParseFlags(flags); err != nil {
+			t.Fatal(err)
+		}
+		f, err := shareFilter(cmd, time.Now())
+		if err != nil || f.Category != category || f.Scope != "received" {
+			t.Fatal(args, f, err)
+		}
+	}
+}

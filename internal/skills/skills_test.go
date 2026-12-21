@@ -103,6 +103,18 @@ func TestContextQueryDescriptionRoutesLiveNews(t *testing.T) {
 	t.Fatal("yoooclaw-context-query not found")
 }
 
+func TestAppUploadSkill(t *testing.T) {
+	t.Parallel()
+	body, err := assets.SkillsFS.ReadFile("skills/yoooclaw-data/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, desc := parseSkillMeta(string(body))
+	if !strings.Contains(desc, "上传记录") || !strings.Contains(desc, "Context") || !strings.Contains(string(body), "yc data list --source harness-records") {
+		t.Fatal("missing App upload routing or offline command")
+	}
+}
+
 func TestShareSkillScopes(t *testing.T) {
 	t.Parallel()
 	body, err := fs.ReadFile(assets.SkillsFS, "skills/yoooclaw-share/SKILL.md")
@@ -116,6 +128,7 @@ func TestShareSkillScopes(t *testing.T) {
 		}
 	}
 	for _, flag := range []string{
+		"share count --scope received --category file --date today", "--category text",
 		"overview --date today", "--count-only", "received", "sent", "others",
 		"--scope organization", "--scope received", "--scope public",
 		"`id` as `<assetId>`", "`get <assetId>` to read `content`", "`download <assetId>`", "`path`",

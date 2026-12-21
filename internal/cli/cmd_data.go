@@ -31,14 +31,14 @@ func newDataCmd() *cobra.Command {
 	put.Flags().Int64("max-bytes", 0, "Client size limit (defaults to the server setting)")
 	root.AddCommand(put)
 	addDataImportCommands(root)
-	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "Search by metadata", RunE: run(func(ctx *clictx.Context, c *cobra.Command, _ []string) (any, error) {
-		s, e := localData(ctx)
+	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "List saved data and Context files", Long: "List private data and eligible Context files together. Use --source harness-records for App uploads and Context only. Reads work offline.", RunE: run(func(ctx *clictx.Context, c *cobra.Command, _ []string) (any, error) {
+		s, e := localData(ctx, true)
 		if e != nil {
 			return nil, e
 		}
 		tags, _ := c.Flags().GetStringArray("tag")
 		limit, _ := c.Flags().GetInt("limit")
-		return s.List(data.Filter{Type: flagStr(c, "type"), Tags: tags, Source: flagStr(c, "source"), Client: flagStr(c, "client"), From: flagStr(c, "from"), To: flagStr(c, "to"), Query: flagStr(c, "query"), Cursor: flagStr(c, "cursor"), Limit: limit})
+		return s.ListLocal(data.Filter{Type: flagStr(c, "type"), Tags: tags, Source: flagStr(c, "source"), Client: flagStr(c, "client"), From: flagStr(c, "from"), To: flagStr(c, "to"), Query: flagStr(c, "query"), Cursor: flagStr(c, "cursor"), Limit: limit})
 	})}
 	for _, k := range []string{"type", "source", "client", "from", "to", "query", "cursor"} {
 		list.Flags().String(k, "", k)
@@ -55,7 +55,7 @@ func newDataCmd() *cobra.Command {
 		}
 		c := &cobra.Command{Use: use, Args: args, Short: "data " + mode}
 		h := func(ctx *clictx.Context, c *cobra.Command, args []string) (any, error) {
-			s, e := localData(ctx)
+			s, e := localData(ctx, mode != "rm" && mode != "gc" && mode != "usage")
 			if e != nil {
 				return nil, e
 			}
@@ -88,23 +88,19 @@ func newDataCmd() *cobra.Command {
 			if mode == "show" {
 				return map[string]any{"ok": true, "data": o}, nil
 			}
-			p, e := s.Path(o)
+			f, e := s.OpenLocal(o)
 			if e != nil {
 				return nil, e
 			}
+			defer f.Close()
 			if mode == "path" {
-				_, e = fmt.Fprintln(c.OutOrStdout(), p)
+				_, e = fmt.Fprintln(c.OutOrStdout(), f.Name())
 				return nil, e
 			}
 			if mode == "cat" {
 				if dataOutputTTY(c.OutOrStdout()) && o.Preview == nil && !flagBool(c, "force") {
 					return nil, data.Error("INVALID_PARAMS", "binary output to TTY requires --force")
 				}
-				f, e := os.Open(p)
-				if e != nil {
-					return nil, e
-				}
-				defer f.Close()
 				_, e = io.Copy(c.OutOrStdout(), f)
 				return nil, e
 			}
@@ -112,11 +108,6 @@ func newDataCmd() *cobra.Command {
 			if out == "" {
 				return nil, data.Error("INVALID_PARAMS", "--out is required")
 			}
-			f, e := os.Open(p)
-			if e != nil {
-				return nil, e
-			}
-			defer f.Close()
 			dest, e := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 			if e != nil {
 				return nil, e
@@ -162,12 +153,16 @@ func newDataCmd() *cobra.Command {
 	}
 	return root
 }
-func localData(ctx *clictx.Context) (*data.Store, error) {
+func localData(ctx *clictx.Context, readRecords bool) (*data.Store, error) {
 	cfg, e := config.Load(ctx.Paths)
 	if e != nil {
 		return nil, e
 	}
-	return data.New(ctx.Paths.Data, cfg.Data), nil
+	s := data.New(ctx.Paths.Data, cfg.Data)
+	if readRecords {
+		s.Workspace = daemon.LocalRecordWorkspace(ctx.Paths.Profile, cfg)
+	}
+	return s, nil
 }
 func dataOutputTTY(w io.Writer) bool {
 	f, ok := w.(*os.File)
@@ -185,7 +180,7 @@ func dataPut(ctx *clictx.Context, c *cobra.Command, args []string) (any, error) 
 	if e := daemon.AssertRunning(ctx.Paths); e != nil {
 		return nil, e
 	}
-	s, e := localData(ctx)
+	s, e := localData(ctx, false)
 	if e != nil {
 		return nil, e
 	}

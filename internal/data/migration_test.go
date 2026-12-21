@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -419,5 +420,82 @@ func TestRecordMigrationOwnershipAndCancellation(t *testing.T) {
 	files, _ := os.ReadDir(s.Workspace.Dir)
 	if len(files) != 4 {
 		t.Fatal(files)
+	}
+}
+
+func TestLocalListAndReadAcrossMigration(t *testing.T) {
+	legacy, s := migrationStores(t)
+	priv := put(t, legacy, []byte("same"), Metadata{Name: "saved.txt", Source: "cli"}, "local").Data
+	old := put(t, legacy, []byte("same"), Metadata{Name: "uploaded.txt", Source: RecordSource, Title: "unique upload", Tags: []string{"sample"}}, "owner").Data
+	first, err := s.ListLocal(Filter{Limit: 1})
+	if err != nil || len(first.Items) != 1 || first.Items[0].ID != old.ID || first.NextCursor == "" {
+		t.Fatal(first, err)
+	}
+	if r := runMigration(t, s); r.Copied != 1 {
+		t.Fatal(r)
+	}
+	second, err := s.ListLocal(Filter{Limit: 1, Cursor: first.NextCursor})
+	if err != nil || len(second.Items) != 1 || second.Items[0].ID != priv.ID || second.NextCursor != "" {
+		t.Fatal(second, err)
+	}
+	if _, err := s.ListLocal(Filter{Limit: 1, Source: RecordSource, Cursor: first.NextCursor}); err == nil {
+		t.Fatal("cursor accepted across filters")
+	}
+	app, err := s.List(Filter{})
+	if err != nil || len(app.Items) != 1 || app.Items[0].ID != priv.ID {
+		t.Fatal("gateway source omitted", app, err)
+	}
+	combined, err := s.ListLocal(Filter{})
+	if err != nil || len(combined.Items) != 2 || combined.Items[0].ID == old.ID || combined.Items[1].ID != priv.ID {
+		t.Fatal(combined, err)
+	}
+	migrated := combined.Items[0]
+	if migrated.Title != old.Title || !migrated.CreatedAt.Equal(old.CreatedAt) {
+		t.Fatal(migrated)
+	}
+	for _, id := range []string{old.ID, migrated.ID} {
+		obj, err := s.Show(id, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := s.OpenLocal(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(f)
+		f.Close()
+		if err != nil || string(body) != "same" || f.Name() != filepath.Join(s.Workspace.Dir, old.Name) {
+			t.Fatal(f.Name(), err)
+		}
+	}
+	// A receipt can be durable while the source is still indexed.
+	x, err := s.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.Objects = append(x.Objects, old)
+	if err = s.save(x); err != nil {
+		t.Fatal(err)
+	}
+	filtered, err := s.ListLocal(Filter{Tags: []string{"sample"}})
+	if err != nil || len(filtered.Items) != 1 || filtered.Items[0].ID != migrated.ID {
+		t.Fatal(filtered, err)
+	}
+	saved, err := s.Show(old.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(s.Workspace.Dir, old.Name)
+	if err := os.Rename(file, file+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.OpenLocal(saved); err == nil {
+		t.Fatal("opened replacement")
+	}
+	if _, err := s.Show(old.ID, ""); err == nil {
+		t.Fatal("followed stale receipt")
 	}
 }

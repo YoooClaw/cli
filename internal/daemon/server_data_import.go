@@ -28,11 +28,14 @@ func (s *server) dataImportKey(label string) string {
 	return ""
 }
 func (s *server) dataImportIdentity(label string) string {
-	key := s.dataImportKey(label)
+	return dataIdentity(label, s.dataImportKey(label), s.cfg)
+}
+
+func dataIdentity(label, key string, cfg config.Config) string {
 	if label != "local" && key == "" {
 		return ""
 	}
-	h := sha256.Sum256([]byte(label + "\x00" + key + "\x00" + config.ResolveCloudHost(s.cfg)))
+	h := sha256.Sum256([]byte(label + "\x00" + key + "\x00" + config.ResolveCloudHost(cfg)))
 	return hex.EncodeToString(h[:])
 }
 func (s *server) startDataImports() error {
