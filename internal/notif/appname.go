@@ -4,8 +4,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/YoooClaw/cli/internal/applocale"
 )
 
 // appNameMapData 是随二进制分发的「包名 → 应用显示名」快照。
@@ -86,7 +89,7 @@ func normalizeAppNames(in map[string]localizedAppNames) map[string]localizedAppN
 	return out
 }
 
-// LookupAppDisplayName 返回中文优先的显示名（zh → en）。
+// LookupAppDisplayName 返回英文优先的显示名（en → zh）。
 // 命中返回 true；未收录、名字为空或包名为空返回 false。
 func LookupAppDisplayName(packageName string) (string, bool) {
 	key := strings.TrimSpace(packageName)
@@ -98,11 +101,11 @@ func LookupAppDisplayName(packageName string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if names.Zh != "" {
-		return names.Zh, true
-	}
 	if names.En != "" {
 		return names.En, true
+	}
+	if names.Zh != "" {
+		return names.Zh, true
 	}
 	return "", false
 }
@@ -113,6 +116,45 @@ func ResolveAppDisplayName(packageName string) string {
 		return name
 	}
 	return packageName
+}
+
+// ProfileLocale uses the notification store's own profile, including SDK roots.
+// An unavailable preference must not prevent reading local notifications.
+func ProfileLocale(notificationsDir string) string {
+	state := filepath.Join(filepath.Dir(filepath.Clean(notificationsDir)), "state")
+	locale, _ := applocale.Read(state)
+	return locale
+}
+
+func localizeNotifications(items []StoredNotification, locale string) {
+	if locale == "" {
+		return
+	}
+	for i := range items {
+		n := &items[i]
+		n.AppDisplayName = LocalizedDisplayName(n.AppName, n.AppDisplayName, locale)
+	}
+}
+
+// LocalizedDisplayName translates dictionary matches and package placeholders.
+// Historical records do not distinguish mapped names from device labels.
+func LocalizedDisplayName(pkg, stored, locale string) string {
+	lang, _, _ := strings.Cut(strings.ToLower(locale), "-")
+	if lang != "zh" && lang != "en" {
+		return stored
+	}
+	appNamesOnce.Do(loadAppNames)
+	names, ok := appNames[strings.TrimSpace(pkg)]
+	if !ok || (stored != "" && stored != pkg && stored != names.En && stored != names.Zh) {
+		return stored
+	}
+	if lang == "zh" && names.Zh != "" {
+		return names.Zh
+	}
+	if names.En != "" {
+		return names.En
+	}
+	return names.Zh
 }
 
 // AppNameMapSize 返回已加载的快照条目数（未加载时触发加载）。

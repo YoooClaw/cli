@@ -36,13 +36,13 @@ type ValidationResult struct {
 func ValidateSegments(raw any) ValidationResult {
 	arr, ok := raw.([]any)
 	if !ok {
-		return invalid("segments", "必须是数组")
+		return invalid("segments", "must be an array")
 	}
 	if len(arr) == 0 {
-		return invalid("segments", "不能为空")
+		return invalid("segments", "cannot be empty")
 	}
 	if len(arr) > MaxSegments {
-		return invalid("segments", fmt.Sprintf("最多 %d 段", MaxSegments))
+		return invalid("segments", fmt.Sprintf("maximum %d segments", MaxSegments))
 	}
 
 	var errs []ValidationError
@@ -67,16 +67,16 @@ func invalid(field, message string) ValidationResult {
 func validateSegment(raw any, prefix string, errs *[]ValidationError, warnings *[]ValidationWarning) {
 	seg, ok := raw.(map[string]any)
 	if !ok {
-		add(errs, prefix, "必须是对象")
+		add(errs, prefix, "must be an object")
 		return
 	}
 
 	mode, _ := seg["mode"].(string)
 	if !contains(validModes, mode) {
-		add(errs, prefix+".mode", fmt.Sprintf("不支持的模式 '%v'，可选：%s", stringifyMode(seg["mode"]), joinSlash(validModes)))
+		add(errs, prefix+".mode", fmt.Sprintf("unsupported mode '%v'; supported: %s", stringifyMode(seg["mode"]), joinSlash(validModes)))
 	}
 
-	validateNonNegativeNumber(seg["duration_s"], prefix+".duration_s", errs, "必须是 ≥0 的数字（0 表示无限时长）")
+	validateNonNegativeNumber(seg["duration_s"], prefix+".duration_s", errs, "must be a nonnegative number (0 means unlimited duration)")
 
 	switch mode {
 	case "wave":
@@ -92,7 +92,7 @@ func validateSegment(raw any, prefix string, errs *[]ValidationError, warnings *
 		validateOptionalWindow(seg["window"], prefix+".window", errs)
 		validateOptionalBackground(seg["background"], prefix+".background", errs)
 		if !hasNonZeroRgb(seg["color"]) && !hasNonZeroRgb(seg["background"]) {
-			add(errs, prefix, "color_flow 至少需要一组非零颜色锚点（color 或 background）")
+			add(errs, prefix, "color_flow requires at least one nonzero color anchor (color or background)")
 		}
 		detectColorFlowSingleAnchorMisuse(seg, prefix, warnings)
 	case "breath":
@@ -115,12 +115,12 @@ func validateSegment(raw any, prefix string, errs *[]ValidationError, warnings *
 }
 
 func validateForegroundSegment(seg map[string]any, prefix string, errs *[]ValidationError) {
-	validateNumberInRange(seg["brightness"], prefix+".brightness", errs, 0, 255, "必须是 0–255 的数字")
+	validateNumberInRange(seg["brightness"], prefix+".brightness", errs, 0, 255, "must be a number from 0 to 255")
 	validateColor(seg["color"], prefix+".color", errs)
 
 	mode, _ := seg["mode"].(string)
 	if b, ok := seg["brightness"].(float64); mode != "steady" && ok && b == 0 {
-		add(errs, prefix+".brightness", "brightness=0 仅 steady 模式允许；其它模式会在固件侧被过滤")
+		add(errs, prefix+".brightness", "brightness=0 is valid only for steady; firmware filters other modes")
 	}
 }
 
@@ -130,13 +130,13 @@ func validateOptionalBreathTiming(value any, field string, errs *[]ValidationErr
 	}
 	bt, ok := value.(map[string]any)
 	if !ok {
-		add(errs, field, "必须是对象")
+		add(errs, field, "must be an object")
 		return
 	}
-	validatePositiveNumber(bt["rise_ms"], field+".rise_ms", errs, "rise_ms 必须是 >0 的数字（不支持 0ms）")
-	validateNonNegativeNumber(bt["hold_ms"], field+".hold_ms", errs, "hold_ms 必须是 ≥0 的数字")
-	validatePositiveNumber(bt["fall_ms"], field+".fall_ms", errs, "fall_ms 必须是 >0 的数字（不支持 0ms）")
-	validateNonNegativeNumber(bt["off_ms"], field+".off_ms", errs, "off_ms 必须是 ≥0 的数字")
+	validatePositiveNumber(bt["rise_ms"], field+".rise_ms", errs, "rise_ms must be positive")
+	validateNonNegativeNumber(bt["hold_ms"], field+".hold_ms", errs, "hold_ms must be nonnegative")
+	validatePositiveNumber(bt["fall_ms"], field+".fall_ms", errs, "fall_ms must be positive")
+	validateNonNegativeNumber(bt["off_ms"], field+".off_ms", errs, "off_ms must be nonnegative")
 }
 
 func validateOptionalBackground(value any, field string, errs *[]ValidationError) {
@@ -145,11 +145,11 @@ func validateOptionalBackground(value any, field string, errs *[]ValidationError
 	}
 	bg, ok := value.(map[string]any)
 	if !ok {
-		add(errs, field, "必须包含 r/g/b/brightness 数值")
+		add(errs, field, "must include numeric r/g/b/brightness")
 		return
 	}
 	validateColor(bg, field, errs)
-	validateNumberInRange(bg["brightness"], field+".brightness", errs, 0, 255, "必须是 0–255 的数字")
+	validateNumberInRange(bg["brightness"], field+".brightness", errs, 0, 255, "must be a number from 0 to 255")
 }
 
 func validateOptionalColor(value any, field string, errs *[]ValidationError) {
@@ -162,12 +162,12 @@ func validateOptionalColor(value any, field string, errs *[]ValidationError) {
 func validateColor(value any, field string, errs *[]ValidationError) {
 	c, ok := value.(map[string]any)
 	if !ok {
-		add(errs, field, "必须包含 r/g/b 数值")
+		add(errs, field, "must include numeric r/g/b")
 		return
 	}
-	validateNumberInRange(c["r"], field+".r", errs, 0, 255, "必须是 0–255 的数字")
-	validateNumberInRange(c["g"], field+".g", errs, 0, 255, "必须是 0–255 的数字")
-	validateNumberInRange(c["b"], field+".b", errs, 0, 255, "必须是 0–255 的数字")
+	validateNumberInRange(c["r"], field+".r", errs, 0, 255, "must be a number from 0 to 255")
+	validateNumberInRange(c["g"], field+".g", errs, 0, 255, "must be a number from 0 to 255")
+	validateNumberInRange(c["b"], field+".b", errs, 0, 255, "must be a number from 0 to 255")
 }
 
 func validateOptionalDirection(value any, field string, errs *[]ValidationError) {
@@ -175,7 +175,7 @@ func validateOptionalDirection(value any, field string, errs *[]ValidationError)
 		return
 	}
 	if d, ok := value.(string); !ok || (d != "ltr" && d != "rtl") {
-		add(errs, field, "direction 必须是 ltr 或 rtl")
+		add(errs, field, "direction must be ltr or rtl")
 	}
 }
 
@@ -185,7 +185,7 @@ func validateOptionalWindow(value any, field string, errs *[]ValidationError) {
 	}
 	w, ok := value.(float64)
 	if !ok || (w != 1 && w != 2 && w != 3) {
-		add(errs, field, "window 仅支持 1/2/3")
+		add(errs, field, "window must be 1, 2, or 3")
 	}
 }
 
@@ -193,7 +193,7 @@ func validateOptionalNonNegativeNumber(value any, field string, errs *[]Validati
 	if value == nil {
 		return
 	}
-	validateNonNegativeNumber(value, field, errs, "必须是 ≥0 的数字")
+	validateNonNegativeNumber(value, field, errs, "must be a nonnegative number")
 }
 
 func validatePositiveNumber(value any, field string, errs *[]ValidationError, message string) {
@@ -259,8 +259,8 @@ func detectColorFlowSingleAnchorMisuse(seg map[string]any, prefix string, warnin
 	*warnings = append(*warnings, ValidationWarning{
 		Field: prefix,
 		Code:  "COLOR_FLOW_SINGLE_ANCHOR_MISUSE",
-		Message: "color_flow 仅设置了单一极端纯色前景锚点（无有效底色锚点），实际效果是同色系亮暗环状流动，不是多色调色板流动。" +
-			"若用户期望的是\"单色波浪\"，请改用 mode='wave'；若期望多色流动，请同时设置 background 作为第二锚点。",
+		Message: "color_flow has one pure foreground color and no effective background anchor. The effect varies brightness within one hue." +
+			"Use mode='wave' for a single-color wave or set background as a second anchor for multicolor flow.",
 	})
 }
 

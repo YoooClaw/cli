@@ -18,12 +18,12 @@ var reminderFlags = map[string]string{
 }
 
 func newRemindersCmd() *cobra.Command {
-	root := &cobra.Command{Use: "reminders", Short: "查询已同步的系统提醒事项（只读）"}
-	list := &cobra.Command{Use: "list", Short: "分页查询提醒摘要，默认未完成", Args: cobra.NoArgs, RunE: run(remindersRun)}
+	root := &cobra.Command{Use: "reminders", Short: "Query synced system reminders"}
+	list := &cobra.Command{Use: "list", Short: "List reminder summaries (defaults to incomplete)", Args: cobra.NoArgs, RunE: run(remindersRun)}
 	for flag, key := range reminderFlags {
 		list.Flags().String(flag, "", "Query "+key+"; dates use YYYY-MM-DD, limit 1–100")
 	}
-	get := &cobra.Command{Use: "get <recordId>", Short: "读取完整提醒事项（含备注和链接）", Args: cobra.ExactArgs(1), RunE: run(remindersRun)}
+	get := &cobra.Command{Use: "get <recordId>", Short: "Read a full reminder including notes and links", Args: cobra.ExactArgs(1), RunE: run(remindersRun)}
 	get.Flags().String("revision", "", "Optional list revision; refresh on mismatch")
 	root.AddCommand(list, get)
 	return root

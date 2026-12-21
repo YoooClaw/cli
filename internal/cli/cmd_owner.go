@@ -29,22 +29,22 @@ var (
 )
 
 func newOwnerCmd() *cobra.Command {
-	c := &cobra.Command{Use: "owner", Short: "Relay owner 交接"}
+	c := &cobra.Command{Use: "owner", Short: "Transfer Relay ownership"}
 	activate := &cobra.Command{
 		Use:   "activate cli",
-		Short: "停用 Hermes YoooClaw 插件并让 standalone CLI 接管 Relay",
+		Short: "Disable the Hermes YoooClaw plugin and give Relay ownership to the standalone CLI",
 		Args:  cobra.ExactArgs(1),
 		RunE:  run(ownerActivate),
 	}
-	activate.Flags().String("hermes-profile", "", "要停用 YoooClaw 插件的 Hermes profile")
-	activate.Flags().Bool("no-start", false, "只释放 Hermes owner，不启动 CLI daemon")
+	activate.Flags().String("hermes-profile", "", "Hermes profile whose YoooClaw plugin should be disabled")
+	activate.Flags().Bool("no-start", false, "Release Hermes ownership without starting the CLI daemon")
 	c.AddCommand(activate)
 	return c
 }
 
 func ownerActivate(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	if args[0] != "cli" {
-		return nil, errs.New(errs.CodeInvalidArgument, "当前只支持激活 cli owner")
+		return nil, errs.New(errs.CodeInvalidArgument, "Only the cli owner can currently be activated")
 	}
 	release, err := daemon.AcquireControlLock()
 	if err != nil {
@@ -62,18 +62,18 @@ func activateCLIOwner(ctx *clictx.Context, hermesProfile string, start bool) (ma
 
 	heldBefore, ownerBefore, err := writerLockStatus(ctx.Paths)
 	if err != nil {
-		return nil, errs.New(errs.CodeStorageUnavailable, "无法检查当前 writer owner："+err.Error())
+		return nil, errs.New(errs.CodeStorageUnavailable, "Cannot inspect current writer owner: "+err.Error())
 	}
 	relayHeldBefore, err := relayConsumerLockHeld(ctx.Paths)
 	if err != nil {
-		return nil, errs.New(errs.CodeStorageUnavailable, "无法检查当前 Relay owner："+err.Error())
+		return nil, errs.New(errs.CodeStorageUnavailable, "Cannot inspect current Relay owner: "+err.Error())
 	}
 	runtimeHeldBefore := heldBefore || relayHeldBefore
 	if relayHeldBefore && !heldBefore {
 		return nil, errs.New(errs.CodeDaemonAlreadyRunning,
-			"账号 Relay 仍由另一个 standalone daemon 占用",
+			"Another standalone daemon holds the account Relay",
 			map[string]any{"scope": "account-relay", "profile": ctx.Profile}).
-			WithHint("先停止持有 standalone-relay.flock 的 yoooclaw 进程或用户服务，再重试 owner activate")
+			WithHint("Stop the process or service holding standalone-relay.flock, then retry owner activate")
 	}
 
 	hermesBin, _ := findHermesExecutable()
@@ -97,14 +97,14 @@ func activateCLIOwner(ctx *clictx.Context, hermesProfile string, start bool) (ma
 	restartedGateway := false
 	if runtimeHeldBefore {
 		if hermesBin == "" {
-			return nil, ownerHandoffError(ownerBefore, "找不到 hermes 命令，无法让正在运行的插件释放 Relay")
+			return nil, ownerHandoffError(ownerBefore, "Hermes executable not found. Cannot ask the plugin to release Relay")
 		}
 		if len(disableErrors) > 0 {
-			return nil, ownerHandoffError(ownerBefore, "停用 Hermes YoooClaw 插件失败："+strings.Join(disableErrors, "; "))
+			return nil, ownerHandoffError(ownerBefore, "Cannot disable Hermes YoooClaw plugin: "+strings.Join(disableErrors, "; "))
 		}
 		out, runErr := runExecutable(hermesBin, hermesArgs(hermesProfile, "gateway", "restart")...)
 		if runErr != nil {
-			return nil, ownerHandoffError(ownerBefore, "Hermes Gateway 重启失败："+compactCommandError(out, runErr))
+			return nil, ownerHandoffError(ownerBefore, "Hermes Gateway restart failed: "+compactCommandError(out, runErr))
 		}
 		restartedGateway = true
 	}
@@ -136,7 +136,7 @@ func activateCLIOwner(ctx *clictx.Context, hermesProfile string, start bool) (ma
 	}
 	if !config.Exists(ctx.Paths) {
 		result["activation"] = "pending-config"
-		result["hint"] = "运行 `yoooclaw config init`；配置完成后 daemon 会自动启动"
+		result["hint"] = "Run yoooclaw config init. The daemon starts when setup completes"
 		return result, nil
 	}
 	desired, desiredErr := autostart.Desired(paths.RootDir())
@@ -169,8 +169,8 @@ func activateCLIOwner(ctx *clictx.Context, hermesProfile string, start bool) (ma
 	}
 	lock, err := startStandalone(ctx)
 	if err != nil {
-		return nil, errs.New(errs.CodeUnknown, "CLI owner 已释放，但 standalone daemon 启动失败："+err.Error()).
-			WithHint("检查 `yoooclaw daemon logs`，修复后运行 `yoooclaw daemon start`")
+		return nil, errs.New(errs.CodeUnknown, "CLI owner released but standalone daemon failed to start: "+err.Error()).
+			WithHint("Check yoooclaw daemon logs, resolve the issue and run yoooclaw daemon start")
 	}
 	result["activation"] = "active"
 	result["daemonStarted"] = true
@@ -202,9 +202,9 @@ func stopAllProfileDaemons(activeProfile string) ([]string, error) {
 		}
 		if _, err := daemon.Stop(p); err != nil {
 			return nil, errs.New(errs.CodeDaemonUnresponsive,
-				fmt.Sprintf("无法停止 profile %s 的旧 daemon：%s", profile, err.Error()),
+				fmt.Sprintf("Cannot stop previous daemon for profile %s: %s", profile, err.Error()),
 				map[string]any{"profile": profile, "pid": state.Lock.PID}).
-				WithHint("旧 daemon 未确认退出，安装器不会继续造成双 owner")
+				WithHint("Previous daemon exit unconfirmed. Installation stopped to prevent conflicting owners")
 		}
 		stopped = append(stopped, profile)
 	}
@@ -218,17 +218,17 @@ func waitForOwnerRelease(p paths.Paths, timeout time.Duration) error {
 		writerHeld, owner, writerErr := writerLockStatus(p)
 		relayHeld, relayErr := relayConsumerLockHeld(p)
 		if writerErr != nil {
-			return errs.New(errs.CodeStorageUnavailable, "无法检查 writer lock："+writerErr.Error())
+			return errs.New(errs.CodeStorageUnavailable, "Cannot inspect writer lock: "+writerErr.Error())
 		}
 		if relayErr != nil {
-			return errs.New(errs.CodeStorageUnavailable, "无法检查 Relay lock："+relayErr.Error())
+			return errs.New(errs.CodeStorageUnavailable, "Cannot inspect Relay lock: "+relayErr.Error())
 		}
 		lastOwner = owner
 		if !writerHeld && !relayHeld {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return ownerHandoffError(lastOwner, "等待 writer/Relay owner 释放超时")
+			return ownerHandoffError(lastOwner, "Timed out waiting for writer/Relay ownership release")
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -282,7 +282,7 @@ func compactCommandError(output []byte, err error) string {
 func ownerHandoffError(owner, message string) error {
 	return errs.New(errs.CodeDaemonDisabledByPlugin, message,
 		map[string]any{"owner": owner}).
-		WithHint("确认 hermes 可执行后重试；若命令正由 Hermes 会话执行，请退出该会话再运行安装命令")
+		WithHint("Verify the hermes executable. If running inside Hermes, leave the session and retry installation")
 }
 
 func ownerNilIfEmpty(value string) any {

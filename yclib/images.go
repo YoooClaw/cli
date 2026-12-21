@@ -71,5 +71,5 @@ func (i *ImagesClient) Get(ctx context.Context, imageID string) (ImageEntry, err
 			return it, nil
 		}
 	}
-	return ImageEntry{}, newNotFound("图片不存在：" + imageID)
+	return ImageEntry{}, newNotFound("Image not found: " + imageID)
 }

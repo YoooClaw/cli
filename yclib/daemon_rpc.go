@@ -71,10 +71,10 @@ func (c *Client) gatewayRequest(method, path string, body, dataOut any) error {
 func decodeInto(v, out any) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return errs.New(errs.CodeUnknown, "daemon 响应序列化失败："+err.Error())
+		return errs.New(errs.CodeUnknown, "Cannot serialize daemon response: "+err.Error())
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return errs.New(errs.CodeUnknown, "daemon 响应解码失败："+err.Error())
+		return errs.New(errs.CodeUnknown, "Cannot decode daemon response: "+err.Error())
 	}
 	return nil
 }
@@ -90,10 +90,10 @@ func errorFromEnvelope(status int, body any) error {
 				code = errs.CodeUnknown
 			}
 			if msg == "" {
-				msg = "daemon 返回错误"
+				msg = "Daemon returned an error"
 			}
 			return errs.New(code, msg, map[string]any{"status": status})
 		}
 	}
-	return errs.New(errs.CodeUnknown, "daemon 返回非 2xx", map[string]any{"status": status})
+	return errs.New(errs.CodeUnknown, "Daemon returned a non-2xx status", map[string]any{"status": status})
 }

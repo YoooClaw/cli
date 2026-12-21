@@ -18,7 +18,8 @@ func (s *server) handleAssetSummary(w http.ResponseWriter, r *http.Request, auth
 		return
 	}
 	response, e := s.assetsReader().ReadSummary(r.Context(), params, assets.SummaryStores{
-		Notifications: s.storage, Reminders: s.reminderStorage, Recordings: s.recordingStorage, CaptureRecordings: s.captureRecordingStorage, CaptureVoiceRoot: s.ctx.Paths.Voice, RecordingScope: auth.scope(),
+		NotificationLocale: s.notificationLocale(r),
+		Notifications:      s.storage, Reminders: s.reminderStorage, Recordings: s.recordingStorage, CaptureRecordings: s.captureRecordingStorage, CaptureVoiceRoot: s.ctx.Paths.Voice, RecordingScope: auth.scope(),
 	})
 	if e != nil {
 		writeAssetError(w, e)

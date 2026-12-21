@@ -61,23 +61,23 @@ type ShareList struct {
 }
 
 func badShareResponse() error {
-	return errs.New("YOOOCLAW_SHARE_INVALID_RESPONSE", "分享服务返回的数据不完整，请检查服务版本")
+	return errs.New("YOOOCLAW_SHARE_INVALID_RESPONSE", "The share service returned an incomplete response. Check the service version")
 }
 
 func (c *ShareClient) read(ctx context.Context, path string, out any) error {
 	if c.client.apiKey == "" {
-		return errs.New(errs.CodeCredentialMissing, "请先配置企业账号凭据")
+		return errs.New(errs.CodeCredentialMissing, "Configure your organization credentials first")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
 	if err != nil {
-		return errs.New(errs.CodeConfigInvalid, "分享服务地址无效")
+		return errs.New(errs.CodeConfigInvalid, "Invalid share service address")
 	}
 	req.Header.Set("X-Api-Key-Id", c.client.apiKey)
 	res, err := c.client.http.Do(req)
 	if err != nil {
-		return errs.New(errs.CodeNetworkError, "连接分享服务失败，请稍后重试")
+		return errs.New(errs.CodeNetworkError, "Could not connect to the share service. Try again later")
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
@@ -89,9 +89,9 @@ func (c *ShareClient) read(ctx context.Context, path string, out any) error {
 		}
 		return nil
 	case 400:
-		return errs.New(errs.CodeInvalidArgument, "分享查询参数无效，请检查范围或时间")
+		return errs.New(errs.CodeInvalidArgument, "Invalid share query. Check the scope and time range")
 	case 401:
-		return errs.New(errs.CodeUnauthorized, "企业登录已失效，请重新登录")
+		return errs.New(errs.CodeUnauthorized, "Your organization session expired. Sign in again")
 	case 403:
 		var reason struct {
 			Error string `json:"error"`
@@ -99,17 +99,17 @@ func (c *ShareClient) read(ctx context.Context, path string, out any) error {
 		_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&reason)
 		switch reason.Error {
 		case "需要本组织管理员身份":
-			return errs.New(shareAdminRequired, "查看全组织分享需要本组织管理员权限")
+			return errs.New(shareAdminRequired, "An organization administrator is required to view all shares")
 		case "当前账号未加入任何组织":
-			return errs.New("YOOOCLAW_SHARE_NO_ORGANIZATION", "当前账号未加入任何组织，请先加入企业并激活数字员工")
+			return errs.New("YOOOCLAW_SHARE_NO_ORGANIZATION", "Join an organization and activate your digital employee before viewing shares")
 		}
-		return errs.New("YOOOCLAW_SHARE_FORBIDDEN", "当前账号无权访问，请检查成员状态和查看范围")
+		return errs.New("YOOOCLAW_SHARE_FORBIDDEN", "Access denied. Check your organization membership and share scope")
 	case 404:
-		return errs.New(errs.CodeNotFound, "未找到有权查看的分享或任务")
+		return errs.New(errs.CodeNotFound, "No accessible share or task was found")
 	case 405:
-		return errs.New("YOOOCLAW_SHARE_UNSUPPORTED", "当前服务版本不支持此查询")
+		return errs.New("YOOOCLAW_SHARE_UNSUPPORTED", "This service version does not support this query")
 	default:
-		return errs.New(errs.CodeNetworkError, "分享服务暂不可用，请稍后重试")
+		return errs.New(errs.CodeNetworkError, "The share service is temporarily unavailable. Try again later")
 	}
 }
 
@@ -124,15 +124,15 @@ func (c *ShareClient) walkShares(ctx context.Context, f ShareFilter, visit func(
 	switch f.Scope {
 	case "received", "direct", "sent", "public", "organization":
 	default:
-		return errs.New(errs.CodeInvalidArgument, "分享范围无效")
+		return errs.New(errs.CodeInvalidArgument, "Invalid share scope")
 	}
 	if f.Category != "" && f.Category != "file" && f.Category != "text" {
-		return errs.New(errs.CodeInvalidArgument, "--category 仅支持 text 或 file")
+		return errs.New(errs.CodeInvalidArgument, "--category must be text or file")
 	}
 	q := url.Values{"scope": {f.Scope}, "limit": {"100"}}
 	if keyword := strings.TrimSpace(f.Keyword); keyword != "" {
 		if utf8.RuneCountInString(keyword) > 100 {
-			return errs.New(errs.CodeInvalidArgument, "--keyword 不能超过 100 个字符")
+			return errs.New(errs.CodeInvalidArgument, "--keyword cannot exceed 100 characters")
 		}
 		q.Set("keyword", keyword)
 	}
@@ -159,7 +159,7 @@ func (c *ShareClient) walkShares(ctx context.Context, f ShareFilter, visit func(
 		}
 		if err := c.read(ctx, "/assets?"+q.Encode(), &page); err != nil {
 			if len(seen) > 0 && adminRequired(err) {
-				return errs.New("YOOOCLAW_SHARE_FORBIDDEN", "查询期间组织权限发生变化，请重新查询")
+				return errs.New("YOOOCLAW_SHARE_FORBIDDEN", "Organization permissions changed during the query. Run it again")
 			}
 			return err
 		}
@@ -238,7 +238,7 @@ func (c *ShareClient) CountShares(ctx context.Context, f ShareFilter) (int, erro
 func (c *ShareClient) asset(ctx context.Context, id string, admin bool) (shareAsset, error) {
 	var a shareAsset
 	if !uploadID.MatchString(id) {
-		return a, errs.New(errs.CodeInvalidArgument, "请使用分享列表中的资产 ID")
+		return a, errs.New(errs.CodeInvalidArgument, "Use an asset ID from the share list")
 	}
 	path := "/assets/" + id
 	if admin {
@@ -301,7 +301,7 @@ func (p ShareProgress) terminal() bool {
 
 func (c *ShareClient) ShareStatus(ctx context.Context, id string) (ShareProgress, error) {
 	if !shareTaskID.MatchString(id) {
-		return ShareProgress{}, errs.New(errs.CodeInvalidArgument, "文件分享请求 ID 必须是 UUID")
+		return ShareProgress{}, errs.New(errs.CodeInvalidArgument, "The file share request ID must be a UUID")
 	}
 	var task struct {
 		ID      string `json:"request_id"`
@@ -323,9 +323,9 @@ func (c *ShareClient) ShareStatus(ctx context.Context, id string) (ShareProgress
 		}
 		out.AssetID = task.AssetID
 	case "failed":
-		out.Reason = map[string]string{"SHARE_REJECTED": "分享被拒绝", "CONTENT_INVALID": "文件内容无效", "FILE_ACCESS_DENIED": "文件不可访问", "UPLOAD_FAILED": "上传失败", "TASK_TIMEOUT": "任务超时"}[task.Code]
+		out.Reason = map[string]string{"SHARE_REJECTED": "Share rejected", "CONTENT_INVALID": "Invalid file contents", "FILE_ACCESS_DENIED": "File access denied", "UPLOAD_FAILED": "Upload failed", "TASK_TIMEOUT": "Task timed out"}[task.Code]
 		if out.Reason == "" {
-			out.Reason = "文件分享失败"
+			out.Reason = "File sharing failed"
 		}
 	case "processing", "waiting", "uploading":
 	default:

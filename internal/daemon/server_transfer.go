@@ -21,17 +21,17 @@ const maxTransferBodyBytes = 16 << 10
 func (s *server) handleTransfer(w http.ResponseWriter, r *http.Request, auth authResult) {
 	if (auth.authKind != "local" && auth.authKind != "gateway-token") ||
 		r.Header.Get(relay.InternalHTTPHeader) != "" || !isLoopbackRemote(r) {
-		writeJSON(w, 403, errBody(errs.CodeUnauthorized, "transfer 只接受本机 CLI 调用"))
+		writeJSON(w, 403, errBody(errs.CodeUnauthorized, "Transfer accepts calls only from the local CLI"))
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxTransferBodyBytes+1))
 	if err != nil || len(data) > maxTransferBodyBytes {
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "请求体过大或读取失败"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Request body too large or unreadable"))
 		return
 	}
 	var req transfer.Request
 	if json.Unmarshal(data, &req) != nil {
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "请求体不是合法 JSON"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Request body must be valid JSON"))
 		return
 	}
 	result, err := s.transfer.HandleContext(r.Context(), req)
@@ -40,7 +40,7 @@ func (s *server) handleTransfer(w http.ResponseWriter, r *http.Request, auth aut
 		if code == "" {
 			code = "FAILED"
 		}
-		s.logger.Warn("[transfer] " + req.Action + " 失败：" + err.Error())
+		s.logger.Warn("[transfer] " + req.Action + " failed: " + err.Error())
 		writeJSON(w, 400, map[string]any{"ok": false, "error": map[string]any{"code": "YOOOCLAW_TRANSFER_" + code, "message": err.Error()}})
 		return
 	}

@@ -203,7 +203,7 @@ func TestShareMissingTaskEndpointPromptsUpgrade(t *testing.T) {
 		OK    *bool             `json:"ok"`
 		Error map[string]string `json:"error"`
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.OK == nil || *got.OK || got.Error["code"] != "METHOD_NOT_FOUND" || !strings.Contains(got.Error["message"], "升级 Pixiu") {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.OK == nil || *got.OK || got.Error["code"] != "METHOD_NOT_FOUND" || !strings.Contains(got.Error["message"], "upgrade Pixiu") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

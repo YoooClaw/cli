@@ -200,7 +200,7 @@ func (s *server) handleRecordingExportStart(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !fsutil.IsSafeName(recordingID) {
-		gatewayErr(w, "INVALID_PARAMS", "recordingId 含非法字符")
+		gatewayErr(w, "INVALID_PARAMS", "recordingId contains invalid characters")
 		return
 	}
 	// Serialize source resolution and task creation across both stores.
@@ -302,7 +302,7 @@ func (s *server) handleRecordingExportStatus(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if !fsutil.IsSafeName(recordingID) || !fsutil.IsSafeName(exportID) {
-		gatewayErr(w, "INVALID_PARAMS", "recordingId or exportId 含非法字符")
+		gatewayErr(w, "INVALID_PARAMS", "recordingId or exportId contains invalid characters")
 		return
 	}
 	store, entry, sourceType, ok := s.resolveRecordingExport(r.Context(), w, auth, body.SourceType, recordingID, "", exportID)

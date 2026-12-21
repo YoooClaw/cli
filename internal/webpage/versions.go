@@ -438,11 +438,11 @@ func BuildChain(dir, urlHash, latestRel string) (Chain, error) {
 	}
 	latestFront, _, ok := splitDocument(latestDoc)
 	if !ok {
-		return Chain{}, fmt.Errorf("最新版缺少 frontmatter")
+		return Chain{}, fmt.Errorf("Latest version lacks frontmatter")
 	}
 	latestMeta, ok := parseMeta(latestFront)
 	if !ok {
-		return Chain{}, fmt.Errorf("最新版缺少版本字段")
+		return Chain{}, fmt.Errorf("Latest version lacks version fields")
 	}
 
 	chain := Chain{
@@ -543,7 +543,7 @@ func writeChain(dir string, chain Chain) error {
 func readRelative(dir, relative string) (string, error) {
 	safe, ok := safeRelative(dir, relative)
 	if !ok {
-		return "", fmt.Errorf("非法的相对路径 %q", relative)
+		return "", fmt.Errorf("Invalid relative path %q", relative)
 	}
 	raw, err := os.ReadFile(safe)
 	return string(raw), err
@@ -552,7 +552,7 @@ func readRelative(dir, relative string) (string, error) {
 func writeRelative(dir, relative, content string) error {
 	safe, ok := safeRelative(dir, relative)
 	if !ok {
-		return fmt.Errorf("非法的相对路径 %q", relative)
+		return fmt.Errorf("Invalid relative path %q", relative)
 	}
 	if err := fsutil.EnsureDir(filepath.Dir(safe), fsutil.DirMode); err != nil {
 		return err

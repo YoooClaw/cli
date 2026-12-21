@@ -8,13 +8,13 @@ import (
 )
 
 func newKnowledgeCmd() *cobra.Command {
-	root := &cobra.Command{Use: "knowledge", Short: "查询本组织的知识库（只读，无需 daemon）", Args: cobra.NoArgs,
+	root := &cobra.Command{Use: "knowledge", Short: "Search the organization's knowledge base (read-only, no daemon required)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() }}
 	root.AddCommand(
 		&cobra.Command{
 			Use:     "query <question>",
-			Short:   "用知识库回答一个问题并给出出处，最长约 2 分钟",
-			Example: `  yoooclaw knowledge query "退款要在几天内提出？" --format json`,
+			Short:   "Ask a question and get a sourced answer (up to two minutes)",
+			Example: `  yoooclaw knowledge query "What is the deadline for requesting a refund?" --format json`,
 			Args:    cobra.ExactArgs(1),
 			RunE: run(func(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 				return knowledgeClient(ctx).Query(cmd.Context(), args[0])
@@ -22,7 +22,7 @@ func newKnowledgeCmd() *cobra.Command {
 		},
 		&cobra.Command{
 			Use:   "documents",
-			Short: "列出知识库已归档的文档",
+			Short: "List indexed knowledge base documents",
 			Args:  cobra.NoArgs,
 			RunE: run(func(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 				docs, err := knowledgeClient(ctx).Documents(cmd.Context())

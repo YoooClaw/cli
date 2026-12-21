@@ -32,7 +32,7 @@ func (s *server) handleLightSend(w http.ResponseWriter, r *http.Request) {
 // 核心逻辑在 lightgw.Rules（与 CLI 共用），此处只做 HTTP 壳与日志。
 func (s *server) handleLightrules(w http.ResponseWriter, r *http.Request, path string) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "未知路径："+path))
+		writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "Unknown path: "+path))
 		return
 	}
 	var body map[string]any

@@ -26,9 +26,9 @@ func relayConsumerLockPath(p paths.Paths) string {
 
 func relayConsumerConflict(p paths.Paths) error {
 	return errs.New(errs.CodeDaemonAlreadyRunning,
-		"另一个 profile 的 standalone daemon 正在消费账号 Relay，拒绝重复启动",
+		"Another profile's standalone daemon is consuming this account's Relay",
 		map[string]any{"scope": "account-relay", "profile": p.Profile}).
-		WithHint("先停止旧 profile 的 daemon，或运行 `yoooclaw profile use <目标 profile>` 完成切换")
+		WithHint("Stop the previous profile's daemon or run yoooclaw profile use <target-profile>")
 }
 
 // checkRelayConsumerLock 在父进程 spawn 前快速探测，避免子进程因全局锁冲突后让
@@ -36,7 +36,7 @@ func relayConsumerConflict(p paths.Paths) error {
 func checkRelayConsumerLock(p paths.Paths) error {
 	held, err := RelayConsumerLockHeld(p)
 	if err != nil {
-		return errs.New(errs.CodeStorageUnavailable, "无法检查账号级 Relay 消费者锁："+err.Error())
+		return errs.New(errs.CodeStorageUnavailable, "Cannot inspect account Relay consumer lock: "+err.Error())
 	}
 	if held {
 		return relayConsumerConflict(p)
@@ -58,7 +58,7 @@ func acquireRelayConsumerLock(p paths.Paths) (func(), error) {
 		return nil, relayConsumerConflict(p)
 	}
 	if err != nil {
-		return nil, errs.New(errs.CodeStorageUnavailable, "无法获取账号级 Relay 消费者锁："+err.Error())
+		return nil, errs.New(errs.CodeStorageUnavailable, "Cannot acquire account Relay consumer lock: "+err.Error())
 	}
 	return release, nil
 }

@@ -1,29 +1,29 @@
 #!/usr/bin/env sh
 # @yoooclaw/cli install script
 #
-# 用法：
+# Usage:
 #   curl -fsSL https://artifact.yoooclaw.com/cli/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --version 0.0.5
 #   curl -fsSL .../install.sh | sh -s -- --dir ~/bin
 #
-# 选项：
-#   --version <v>   指定版本（默认使用最新正式版）
-#   --dir <path>    安装目录（默认优先 ~/.local/bin，其次为可写的 /usr/local/bin）
-#   --force         覆盖已存在二进制
-#   --activate      安装后明确将 Relay owner 切换到 CLI（默认保留当前 owner）
-#   --hermes-profile <name>  指定需要停用 YoooClaw 插件的 Hermes profile
-#   --skill <agent> 安装后为该宿主安装 Agent Skills（等同 yoooclaw skills install --agent，例如 claude/codex）
-#   --modify-path   将安装目录写入 shell 配置（默认不修改）
-#   --no-modify-path 不修改 shell 配置（默认行为，兼容旧调用）
+# Options:
+#   --version <v>   Install this version (defaults to latest stable)
+#   --dir <path>    Install directory (prefers ~/.local/bin, then writable /usr/local/bin)
+#   --force         Replace existing binary
+#   --activate      Transfer Relay ownership to the CLI after installation
+#   --hermes-profile <name>  Select the Hermes profile for plugin deactivation
+#   --skill <agent> Install bundled skills for this host, e.g. claude or codex
+#   --modify-path   Add installation directory to shell configuration
+#   --no-modify-path Leave shell configuration unchanged (default)
 #
-# 行为：
-#   - 默认或 --version latest 使用最新正式版
-#   - 检测 OS/Arch，下载 yoooclaw-<os>-<arch>（OSS 渲染版从 OSS 下载，源码版从 GitHub Release）
-#   - 校验 sha256（从同目录 checksums.txt 取）
-#   - 写入 <dir>/yoooclaw，并 symlink yc -> yoooclaw
-#   - 默认保留当前 Relay owner；CLI daemon 原本在运行时，更新后恢复原 profile
-#   - 仅 --activate 会停用 Hermes 的 YoooClaw 插件并切换到 CLI owner
-#   - 默认不修改 shell 配置；仅传入 --modify-path 时幂等写入 PATH
+# Installation:
+#   - Defaults to the latest stable version
+#   - Downloads the artifact for the current OS and architecture
+#   - Verifies SHA-256 using checksums.txt when available
+#   - Installs yoooclaw and the yc alias
+#   - Restores previously running daemon profiles after updates
+#   - Only --activate transfers Relay ownership from Hermes
+#   - Only --modify-path updates shell PATH configuration
 
 set -eu
 
@@ -54,25 +54,25 @@ warn() { printf '\033[33mwarn:\033[0m %s\n' "$*" >&2; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --version) VERSION="${2:?--version 需要值}"; shift 2 ;;
-    --beta)    err "beta 版必须显式指定版本号，例如 --version 0.10.0-beta.3" ;;
-    --dir)     INSTALL_DIR="${2:?--dir 需要值}"; shift 2 ;;
+    --version) VERSION="${2:?--version requires a value}"; shift 2 ;;
+    --beta)    err "Specify beta versions explicitly, e.g. --version 0.10.0-beta.3" ;;
+    --dir)     INSTALL_DIR="${2:?--dir requires a value}"; shift 2 ;;
     --force)   FORCE=1; shift ;;
     --activate) ACTIVATE_OWNER=1; shift ;;
-    --hermes-profile) HERMES_PROFILE="${2:?--hermes-profile 需要值}"; shift 2 ;;
-    --skill)   SKILL_AGENT="${2:?--skill 需要值}"; shift 2 ;;
+    --hermes-profile) HERMES_PROFILE="${2:?--hermes-profile requires a value}"; shift 2 ;;
+    --skill)   SKILL_AGENT="${2:?--skill requires a value}"; shift 2 ;;
     --modify-path) MODIFY_PATH=1; shift ;;
     --no-modify-path) MODIFY_PATH=0; shift ;;
     -h|--help)
       sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
-    *) err "未知参数: $1" ;;
+    *) err "Unknown argument: $1" ;;
   esac
 done
 
 if [ -n "$SKILL_AGENT" ] && [ -z "$(printf '%s' "$SKILL_AGENT" | tr -d '[:space:]')" ]; then
-  err "--skill 不能为空（例如 claude 或 codex）"
+  err "--skill requires an agent such as claude or codex"
 fi
 
 # ---------- detect platform ----------
@@ -83,20 +83,20 @@ case "$uname_s" in
   Darwin) OS="darwin" ;;
   Linux)  OS="linux"  ;;
   MINGW*|MSYS*|CYGWIN*|Windows_NT)
-    err "请在 Windows PowerShell 中运行：irm https://artifact.yoooclaw.com/cli/install.ps1 | iex" ;;
-  *) err "暂不支持的操作系统: ${uname_s}（此脚本支持 macOS 和 Linux）" ;;
+    err "Run in Windows PowerShell: irm https://artifact.yoooclaw.com/cli/install.ps1 | iex" ;;
+  *) err "Unsupported OS: ${uname_s} (this script supports macOS and Linux)" ;;
 esac
 
 case "$uname_m" in
   arm64|aarch64) ARCH="arm64" ;;
   x86_64|amd64)  ARCH="x64"   ;;
-  *) err "暂不支持的架构: $uname_m" ;;
+  *) err "Unsupported architecture: $uname_m" ;;
 esac
 
 ASSET="yoooclaw-${OS}-${ARCH}"
 
 # ---------- resolve version ----------
-need_cmd() { command -v "$1" >/dev/null 2>&1 || err "缺少依赖: $1"; }
+need_cmd() { command -v "$1" >/dev/null 2>&1 || err "Missing dependency: $1"; }
 need_cmd curl
 
 # Normalize an explicit latest request before resolving the release pointer.
@@ -107,16 +107,16 @@ fi
 if [ "$OSS_RENDERED" = "1" ]; then
   # OSS 渲染版：latest 标记文件里存的是纯版本号（测试区也允许预发布版）
   if [ -z "$VERSION" ]; then
-    info "查询 latest 版本…"
+    info "Checking latest version…"
     VERSION=$(curl -fsSL "${OSS_BASE_URL}/latest" 2>/dev/null | tr -d '[:space:]' || true)
-    [ -z "$VERSION" ] && err "无法从 ${OSS_BASE_URL}/latest 解析版本（请用 --version 显式指定）"
+    [ -z "$VERSION" ] && err "Cannot resolve version from ${OSS_BASE_URL}/latest. Specify --version"
   fi
   BASE="${OSS_BASE_URL}/v${VERSION}"
 else
   if [ -z "$VERSION" ]; then
-    info "查询生产 OSS latest 版本…"
+    info "Checking latest production OSS version…"
     VERSION=$(curl -fsSL "https://artifact.yoooclaw.com/cli/latest" 2>/dev/null | tr -d '[:space:]' || true)
-    [ -z "$VERSION" ] && err "无法解析生产 OSS latest（请用 --version 显式指定）"
+    [ -z "$VERSION" ] && err "Cannot resolve latest production OSS version. Specify --version"
   fi
   BASE="https://github.com/${REPO}/releases/download/cli-v${VERSION}"
 fi
@@ -125,10 +125,10 @@ fi
 # 预发布版本和 build metadata（例如 0.7.2-beta.1 / 0.7.2+build.3）。
 if ! printf '%s\n' "$VERSION" \
   | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z][0-9A-Za-z.+-]*)?$'; then
-  err "无效版本号: $VERSION"
+  err "Invalid version: $VERSION"
 fi
 
-info "目标 ${ASSET}  版本 ${VERSION}"
+info "Target ${ASSET}, version ${VERSION}"
 
 # ---------- resolve install dir ----------
 if [ -z "$INSTALL_DIR" ]; then
@@ -149,7 +149,7 @@ esac
 
 TARGET="$INSTALL_DIR/yoooclaw"
 if [ -e "$TARGET" ] && [ "$FORCE" -ne 1 ]; then
-  err "$TARGET 已存在；用 --force 覆盖，或先卸载旧版本"
+  err "$TARGET already exists. Use --force or uninstall the previous version"
 fi
 
 # ---------- stop existing standalone daemons ----------
@@ -174,10 +174,10 @@ preflight_linux_service() {
        systemctl --user show-environment >/dev/null 2>&1; then
     export XDG_RUNTIME_DIR="$service_runtime"
     export DBUS_SESSION_BUS_ADDRESS="unix:path=$service_runtime/bus"
-    info "已恢复当前用户的 systemd 会话环境"
+    info "Restored user systemd session environment"
     return 0
   fi
-  err "无法访问当前用户 systemd；保留旧 daemon 和二进制，停止更新。请在该用户的正常登录会话中重试"
+  err "User systemd unavailable. Previous daemon and binary retained. Retry from the user's login session"
 }
 
 stop_existing_daemons() {
@@ -208,10 +208,10 @@ stop_existing_daemons() {
   preflight_linux_service
   for profile_name in $running_profiles; do
     "$OLD_CLI" --profile "$profile_name" daemon stop >/dev/null 2>&1 \
-      || err "无法停止旧 CLI daemon: $profile_name"
+      || err "Cannot stop previous CLI daemon: $profile_name"
     STOPPED_PROFILES="$STOPPED_PROFILES $profile_name"
     HANDOFF_PENDING=1
-    info "已停止旧 CLI daemon: $profile_name"
+    info "Stopped previous CLI daemon: $profile_name"
   done
 }
 
@@ -238,10 +238,10 @@ cleanup() {
   if [ "$cleanup_status" -ne 0 ] && [ "$HANDOFF_PENDING" -eq 1 ] && [ -n "$STOPPED_PROFILES" ]; then
     recovery_cli="$OLD_CLI"
     [ -x "$TARGET" ] && recovery_cli="$TARGET"
-    warn "安装未完成，正在恢复更新前运行的 CLI daemon…"
+    warn "Installation incomplete. Restoring previously running CLI daemons…"
     for recovery_profile in $STOPPED_PROFILES; do
       "$recovery_cli" --profile "$recovery_profile" daemon start >/dev/null 2>&1 \
-        || warn "无法自动恢复 profile ${recovery_profile}；请运行 yoooclaw --profile $recovery_profile daemon start"
+        || warn "Cannot restore profile $recovery_profile. Run yoooclaw --profile $recovery_profile daemon start"
     done
   fi
   exit "$cleanup_status"
@@ -249,30 +249,30 @@ cleanup() {
 trap cleanup EXIT
 
 report_update download started
-info "下载 ${BASE}/${ASSET}"
+info "Downloading ${BASE}/${ASSET}"
 curl -fL --progress-bar -o "$TMP/$ASSET" "${BASE}/${ASSET}"
 
 report_update download succeeded
 REPORT_STAGE=verify
 REPORT_VERIFY_RESULT=skipped
 report_update verify started
-info "下载 checksums.txt"
+info "Downloading checksums.txt"
 if curl -fsSL -o "$TMP/checksums.txt" "${BASE}/checksums.txt"; then
   expected=$(grep " $ASSET\$" "$TMP/checksums.txt" | awk '{print $1}')
-  [ -z "$expected" ] && err "checksums.txt 中未找到 $ASSET"
+  [ -z "$expected" ] && err "$ASSET missing from checksums.txt"
   if command -v sha256sum >/dev/null 2>&1; then
     actual=$(sha256sum "$TMP/$ASSET" | awk '{print $1}')
   elif command -v shasum >/dev/null 2>&1; then
     actual=$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')
   else
-    warn "找不到 sha256sum/shasum，跳过校验"
+    warn "Neither sha256sum nor shasum found. Skipping verification"
     actual="$expected"
   fi
-  [ "$actual" = "$expected" ] || err "sha256 不匹配：期望 $expected 实得 $actual"
+  [ "$actual" = "$expected" ] || err "SHA-256 mismatch: expected $expected, got $actual"
   if command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1; then REPORT_VERIFY_RESULT=succeeded; fi
   info "sha256 ✓ $actual"
 else
-  warn "未找到 checksums.txt，跳过校验"
+  warn "checksums.txt unavailable. Skipping verification"
 fi
 
 report_update verify "$REPORT_VERIFY_RESULT"
@@ -295,7 +295,7 @@ if [ ! -e "$YC_LINK" ]; then
   ln -s "$TARGET" "$YC_LINK" || cp "$TARGET" "$YC_LINK"
 fi
 
-info "已安装: $TARGET"
+info "Installed: $TARGET"
 info "        $YC_LINK -> yoooclaw"
 
 # ---------- persist PATH ----------
@@ -305,7 +305,7 @@ escape_double_quoted() {
 
 configure_path() {
   if [ "$MODIFY_PATH" -ne 1 ]; then
-    warn "未修改 shell PATH 配置（如需自动配置，请传 --modify-path）"
+    warn "Shell PATH configuration skipped. Use --modify-path to configure it"
     return
   fi
 
@@ -343,16 +343,16 @@ configure_path() {
       shell_profile="$HOME/.profile"
       ;;
     *)
-      warn "无法识别当前 shell（${SHELL:-unknown}），未自动修改 PATH"
-      warn "请将 $INSTALL_DIR 加入当前 shell 的 PATH"
+      warn "Unrecognized shell (${SHELL:-unknown}). PATH was not updated"
+      warn "Add $INSTALL_DIR to your shell PATH"
       return
       ;;
   esac
 
   profile_dir=${shell_profile%/*}
   if ! mkdir -p "$profile_dir"; then
-    warn "无法创建 shell 配置目录: $profile_dir"
-    warn "请手动将 $INSTALL_DIR 加入 PATH"
+    warn "Cannot create shell configuration directory: $profile_dir"
+    warn "Add $INSTALL_DIR to PATH manually"
     return
   fi
 
@@ -382,22 +382,22 @@ configure_path() {
 
   path_config_changed=0
   if [ -f "$shell_profile" ] && grep -Fqx "$path_line" "$shell_profile"; then
-    info "PATH 已配置: $shell_profile"
+    info "PATH configured: $shell_profile"
   elif printf '\n# Added by yoooclaw installer\n%s\n' "$path_line" >> "$shell_profile"; then
-    info "已将 $INSTALL_DIR 加入 PATH: $shell_profile"
+    info "Added $INSTALL_DIR to PATH in $shell_profile"
     path_config_changed=1
   else
-    warn "无法写入 shell 配置: $shell_profile"
-    warn "请手动将 $INSTALL_DIR 加入 PATH"
+    warn "Cannot write shell configuration: $shell_profile"
+    warn "Add $INSTALL_DIR to PATH manually"
     return
   fi
 
   if [ "$path_config_changed" -eq 1 ]; then
-    info "PATH 将在新终端中生效；已打开的终端请重新打开，或执行: $reload_command"
+    info "PATH takes effect in new terminals. Reopen your terminal or run: $reload_command"
   else
     case ":${PATH:-}:" in
       *:"$INSTALL_DIR":*) ;;
-      *) warn "当前进程尚未加载 PATH 配置；请重新打开终端，或执行: $reload_command" ;;
+      *) warn "Current process has not loaded PATH changes. Reopen your terminal or run: $reload_command" ;;
     esac
   fi
 }
@@ -406,26 +406,26 @@ configure_path
 
 # ---------- verify ----------
 # Verify the artifact directly, then check discovery BEFORE changing our PATH.
-installed_version=$("$TARGET" --version 2>/dev/null) || err "已写入文件但 --version 执行失败"
+installed_version=$("$TARGET" --version 2>/dev/null) || err "Files installed but --version failed"
 info "yoooclaw $installed_version ready"
-info "二进制验证通过: $TARGET"
+info "Binary verified: $TARGET"
 escaped_target=$(escape_double_quoted "$TARGET")
 escaped_install_dir=$(escape_double_quoted "$INSTALL_DIR")
-info "完整路径调用（不依赖 PATH）: \"$escaped_target\" --version"
+info "Run by absolute path: \"$escaped_target\" --version"
 resolved_yoooclaw=$(command -v yoooclaw 2>/dev/null || true)
 if [ "$resolved_yoooclaw" = "$TARGET" ]; then
-  info "安装时继承的 PATH 可找到本次安装: $resolved_yoooclaw"
+  info "Installer PATH resolves this installation: $resolved_yoooclaw"
 elif [ -n "$resolved_yoooclaw" ]; then
-  warn "安装时继承的 PATH 优先找到其他 yoooclaw: $resolved_yoooclaw"
-  warn "请使用上方完整路径，或将 $INSTALL_DIR 放到 PATH 最前面"
+  warn "Installer PATH resolves another yoooclaw first: $resolved_yoooclaw"
+  warn "Use the absolute path above or put $INSTALL_DIR first in PATH"
 else
-  warn "安装时继承的 PATH 找不到 yoooclaw；安装成功不代表调用方已能按命令名执行"
+  warn "Installer PATH cannot resolve yoooclaw. Use the absolute path until PATH is configured"
 fi
 if [ "$resolved_yoooclaw" != "$TARGET" ]; then
-  info "当前 sh/bash/zsh 会话可执行: export PATH=\"$escaped_install_dir:\$PATH\""
+  info "For this sh/bash/zsh session: export PATH=\"$escaped_install_dir:\$PATH\""
 fi
-info "Agent/服务的非交互式 bash -c 通常不读取 .profile/.bashrc；--modify-path 不能保证在其中生效"
-info "请在 Agent runner/服务启动环境中配置 PATH 并重启对应进程，或使用上方完整路径；重新打开终端不一定影响 Agent"
+info "Non-interactive agent/service shells may skip .profile/.bashrc and --modify-path changes"
+info "Configure PATH in the agent runner or service environment and restart it, or use the absolute path"
 
 # Only subsequent installer operations use this PATH; the caller is unchanged.
 PATH="$INSTALL_DIR:${PATH:-}"
@@ -434,7 +434,7 @@ export PATH
 # Record this official standalone install for the updater. Older binaries lack
 # this command; their installation behavior is unchanged.
 if "$TARGET" update _register --help >/dev/null 2>&1; then
-  "$TARGET" update _register >/dev/null || err "无法登记独立 CLI 安装位置"
+  "$TARGET" update _register >/dev/null || err "Cannot register standalone CLI installation"
 fi
 
 report_update apply succeeded
@@ -443,34 +443,34 @@ report_update restart started
 
 # ---------- restore or explicitly activate owner ----------
 if [ "$ACTIVATE_OWNER" -eq 1 ]; then
-  info "切换 Relay owner 到 standalone CLI…"
+  info "Switching Relay ownership to standalone CLI…"
   if [ -n "$HERMES_PROFILE" ]; then
     yoooclaw owner activate cli --hermes-profile "$HERMES_PROFILE" \
-      || err "CLI 已安装，但 Relay owner 交接失败；请根据上方诊断修复后运行: yoooclaw owner activate cli --hermes-profile $HERMES_PROFILE"
+      || err "CLI installed but Relay handoff failed. Resolve the issue above, then run yoooclaw owner activate cli --hermes-profile $HERMES_PROFILE"
   else
     yoooclaw owner activate cli \
-      || err "CLI 已安装，但 Relay owner 交接失败；请根据上方诊断修复后运行: yoooclaw owner activate cli"
+      || err "CLI installed but Relay handoff failed. Resolve the issue above, then run yoooclaw owner activate cli"
   fi
 else
   for profile_name in $STOPPED_PROFILES; do
     if yoooclaw --profile "$profile_name" daemon autostart enable >/dev/null; then
-      info "已恢复 CLI daemon 并启用登录自启: $profile_name"
+      info "CLI daemon restored and login startup enabled: $profile_name"
     else
-      warn "当前环境无法配置用户级自启，降级恢复 detached daemon: $profile_name"
+      warn "User autostart unavailable. Restoring detached daemon: $profile_name"
       yoooclaw --profile "$profile_name" daemon start >/dev/null \
-        || err "CLI 已更新，但无法恢复 profile $profile_name 的 daemon；请运行: yoooclaw --profile $profile_name daemon start"
+        || err "CLI updated but daemon restore failed for $profile_name. Run yoooclaw --profile $profile_name daemon start"
     fi
   done
-  info "已保留当前 Relay owner（如需切换到 CLI，请重新运行并加 --activate）"
+  info "Current Relay owner retained. Use --activate to switch to CLI"
 fi
 
 # Older releases had no persisted autostart preference. Register the active
 # profile on first upgrade even when its daemon happened to be stopped. The
 # migration command preserves an explicit opt-out and skips Hermes-owned data.
 if yoooclaw daemon autostart migrate --format json >/dev/null; then
-  info "daemon 登录自启状态已核对"
+  info "Verified daemon login startup state"
 else
-  warn "无法迁移 daemon 登录自启；可稍后运行: yoooclaw daemon autostart enable"
+  warn "Cannot migrate daemon login startup. Run yoooclaw daemon autostart enable later"
 fi
 HANDOFF_PENDING=0
 
@@ -481,12 +481,12 @@ if [ -n "$STOPPED_PROFILES" ] || [ "$ACTIVATE_OWNER" -eq 1 ]; then report_update
 # The update itself is complete; stop reporting so a Skill failure isn't counted as a failed update.
 REPORT_CONTEXT=""
 if [ -n "$SKILL_AGENT" ]; then
-  info "安装 ${SKILL_AGENT} 宿主的 Agent Skills…"
+  info "Installing skills for ${SKILL_AGENT}…"
   if [ "$FORCE" -eq 1 ]; then
     "$TARGET" skills install --agent "$SKILL_AGENT" --force \
-      || err "CLI 已安装，但 Skill 安装失败；可稍后运行: yoooclaw skills install --agent $SKILL_AGENT --force"
+      || err "CLI installed but skill installation failed. Run yoooclaw skills install --agent $SKILL_AGENT --force"
   else
     "$TARGET" skills install --agent "$SKILL_AGENT" \
-      || err "CLI 已安装，但 Skill 安装失败；可稍后运行: yoooclaw skills install --agent $SKILL_AGENT"
+      || err "CLI installed but skill installation failed. Run yoooclaw skills install --agent $SKILL_AGENT"
   fi
 fi

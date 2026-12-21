@@ -37,8 +37,8 @@ func ResolveFormat(requested string, isTTY bool) (Format, error) {
 				return f, nil
 			}
 		}
-		return "", errs.New(errs.CodeInvalidArgument, "不支持的输出格式："+requested).
-			WithHint("可选值：json | pretty | table | ndjson | auto")
+		return "", errs.New(errs.CodeInvalidArgument, "Unsupported output format: "+requested).
+			WithHint("Choose json | pretty | table | ndjson | auto")
 	}
 	if isTTY {
 		return Pretty, nil

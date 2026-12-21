@@ -279,9 +279,9 @@ func (s *Service) process() {
 			result := &Event{TransferID: j.Request.TransferID, EventType: "IMPORT_SUCCEEDED"}
 			if err != nil {
 				result.EventType = "IMPORT_FAILED"
-				result.ErrorMessage = "迁入未完成，请联系客服核查"
+				result.ErrorMessage = "Import incomplete. Contact support to investigate"
 				if errors.Is(err, context.DeadlineExceeded) {
-					result.ErrorMessage = "迁入超过配置时限，请联系客服"
+					result.ErrorMessage = "Import exceeded the configured time limit. Contact support"
 				}
 				s.warn("[transfer] transferId=" + j.Request.TransferID + " import.failed code=" + safeError(err))
 			}

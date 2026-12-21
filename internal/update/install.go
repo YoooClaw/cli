@@ -27,7 +27,7 @@ func Register(root, executable string) error {
 		return err
 	}
 	if excludedPath(exe) {
-		return fail("INSTALLATION_NOT_OWNED", "不登记 npm 或 Hermes 内置 CLI")
+		return fail("INSTALLATION_NOT_OWNED", "Registration excludes npm and Hermes-bundled CLIs")
 	}
 	return fsutil.WriteJSON(markerPath(root), Installation{exe, "standalone-cli", time.Now().UTC()}, 0600)
 }
@@ -43,25 +43,25 @@ func OwnedTarget(root, executable string) (string, error) {
 	var install Installation
 	ok, err := fsutil.ReadJSON(markerPath(root), &install)
 	if err != nil || !ok || install.Owner != "standalone-cli" || excludedPath(exe) {
-		return "", fail("INSTALLATION_NOT_OWNED", "未找到匹配的独立 CLI 安装记录，请使用官方安装脚本更新")
+		return "", fail("INSTALLATION_NOT_OWNED", "No matching standalone installation record. Update using the official installer")
 	}
 	if install.Executable != exe {
 		// The Windows installer creates yc.exe as a byte-identical copy, not a symlink.
 		if runtime.GOOS != "windows" || filepath.Base(exe) != "yc.exe" || filepath.Dir(exe) != filepath.Dir(install.Executable) {
-			return "", fail("INSTALLATION_NOT_OWNED", "安装路径与登记不一致")
+			return "", fail("INSTALLATION_NOT_OWNED", "Installation path differs from registered path")
 		}
 		a, e1 := fileHash(exe)
 		b, e2 := fileHash(install.Executable)
 		if e1 != nil || e2 != nil || a != b {
-			return "", fail("INSTALLATION_CHANGED", "CLI 别名与登记程序不一致，请重新安装")
+			return "", fail("INSTALLATION_CHANGED", "CLI alias differs from registered executable. Reinstall the CLI")
 		}
 		exe = install.Executable
 	}
 	if external := os.Getenv("YOOOCLAW_CLI_PATH"); external != "" {
-		return "", fail("SHARED_INSTALLATION", "显式宿主 CLI 路径不参与自更新")
+		return "", fail("SHARED_INSTALLATION", "Explicit host CLI paths are excluded from self-update")
 	}
 	if sharedWithHermes(exe) {
-		return "", fail("SHARED_INSTALLATION", "Hermes 配置引用了这份 CLI，不自动替换共享程序")
+		return "", fail("SHARED_INSTALLATION", "Hermes references this CLI. Shared executable replacement skipped")
 	}
 	return exe, nil
 }
@@ -182,7 +182,7 @@ func ReadAttempt(path string) (Attempt, error) {
 		return a, err
 	}
 	if !ok || !regexpID(a.UpdateID) || filepath.Clean(path) != JobPath(a) {
-		return a, fail("INVALID_ATTEMPT", "更新上下文路径无效")
+		return a, fail("INVALID_ATTEMPT", "Invalid update context path")
 	}
 	return a, nil
 }
@@ -200,7 +200,7 @@ func regexpID(s string) bool {
 func Run(ctx context.Context, c *Client, a Attempt, h Hooks) (runErr error) {
 	release, err := lock(filepath.Join(a.Identity.Root, "update", "install.lock"))
 	if err != nil {
-		return fail("UPDATE_BUSY", "已有更新正在执行")
+		return fail("UPDATE_BUSY", "Another update is running")
 	}
 	defer release()
 	stage := "gate"
@@ -218,7 +218,7 @@ func Run(ctx context.Context, c *Client, a Attempt, h Hooks) (runErr error) {
 		return err
 	}
 	if hash, err := fileHash(a.Target); err != nil || hash != a.OldHash {
-		return fail("INSTALLATION_CHANGED", "当前安装已改变，请重新检查")
+		return fail("INSTALLATION_CHANGED", "Installation changed. Check again")
 	}
 	Record(a, "gate", "started", nil)
 	fresh, err := c.refresh(ctx, a.Identity, a.Artifact)
@@ -243,7 +243,7 @@ func Run(ctx context.Context, c *Client, a Attempt, h Hooks) (runErr error) {
 	output, err := exec.CommandContext(verifyCtx, payload, "--version").Output()
 	cancel()
 	if err != nil || strings.TrimSpace(string(output)) != a.Artifact.TargetVersion {
-		return fail("VERSION_MISMATCH", "下载程序的运行版本与目标不一致")
+		return fail("VERSION_MISMATCH", "Downloaded executable version differs from target")
 	}
 	Record(a, stage, "succeeded", nil)
 	stage = "prepare"
@@ -255,13 +255,13 @@ func Run(ctx context.Context, c *Client, a Attempt, h Hooks) (runErr error) {
 		return err
 	}
 	if hash, err := fileHash(a.Target); err != nil || hash != a.OldHash {
-		return fail("INSTALLATION_CHANGED", "安装前目标文件已改变")
+		return fail("INSTALLATION_CHANGED", "Target file changed before installation")
 	}
 	if runtime.GOOS == "windows" {
 		alias := filepath.Join(filepath.Dir(a.Target), "yc.exe")
 		if alias != a.Target {
 			if h, e := fileHash(alias); e != nil || h != a.OldHash {
-				return fail("INSTALLATION_CHANGED", "Windows CLI 别名与主程序不一致")
+				return fail("INSTALLATION_CHANGED", "Windows CLI alias differs from the main executable")
 			}
 		}
 	}
@@ -275,7 +275,7 @@ func Run(ctx context.Context, c *Client, a Attempt, h Hooks) (runErr error) {
 		return nil
 	}
 	if state.Running && (state.Executable != a.Target || state.Profile != a.Identity.Profile || "https://"+state.Host != a.Identity.BaseURL) {
-		return fail("RUNTIME_CHANGED", "运行进程不属于此次安装")
+		return fail("RUNTIME_CHANGED", "Running process does not belong to this installation")
 	}
 	// Only this CLI's runtime is stopped. Stop/Start preserve its existing supervision.
 	Record(a, stage, "succeeded", nil)
@@ -384,14 +384,14 @@ func Run(ctx context.Context, c *Client, a Attempt, h Hooks) (runErr error) {
 			}
 		}
 		if !confirmed {
-			return fail("ACTIVATION_UNCONFIRMED", "已安装，但新版运行和连接未确认")
+			return fail("ACTIVATION_UNCONFIRMED", "Installed; new runtime and connection unconfirmed")
 		}
 	} else {
 		Record(a, "restart", "skipped", nil)
 	}
 	// No stopped daemon is started solely to confirm an update. Its next startup confirms activation.
 	if err := h.Skills(); err != nil {
-		Record(a, "prepare", "failed", fail("SKILL_UPDATE_FAILED", "CLI 已安装，Claude skill 更新失败"))
+		Record(a, "prepare", "failed", fail("SKILL_UPDATE_FAILED", "CLI installed, but Claude skill update failed"))
 	}
 	_ = os.Remove(backup)
 	_ = os.Remove(payload)

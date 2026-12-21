@@ -285,7 +285,7 @@ func TestPluginAPIKeyRejectedHint(t *testing.T) {
 		}
 	}
 	// 形态确实可疑的 key 才给形态提示。
-	if h := PluginAPIKeyRejectedHint("sk-something"); !strings.Contains(h, "不是 "+PluginAPIKeyPrefix+" 开头") {
+	if h := PluginAPIKeyRejectedHint("sk-something"); !strings.Contains(h, "does not start with "+PluginAPIKeyPrefix) {
 		t.Errorf("odd-shaped key should hint at shape: %s", h)
 	}
 }

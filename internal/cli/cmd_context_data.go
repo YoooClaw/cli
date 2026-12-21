@@ -12,11 +12,11 @@ import (
 var contextQueryNow = time.Now
 
 func newContextDataCmd(name, source string) *cobra.Command {
-	root := &cobra.Command{Use: name, Short: "查询本地已同步数据（只读）"}
+	root := &cobra.Command{Use: name, Short: "Query locally synced data"}
 	modes := []string{"list", "get"}
 	if source == "health-data" {
 		modes = append(modes, "series")
-		schema := &cobra.Command{Use: "schema", Args: cobra.NoArgs, Short: "读取健康字段解释（无需已同步数据）", RunE: run(func(ctx *clictx.Context, c *cobra.Command, args []string) (any, error) {
+		schema := &cobra.Command{Use: "schema", Args: cobra.NoArgs, Short: "Describe health fields (works without synced data)", RunE: run(func(ctx *clictx.Context, c *cobra.Command, args []string) (any, error) {
 			types, _ := c.Flags().GetStringSlice("type")
 			value, err := healthdata.Semantics(types...)
 			if err != nil {
@@ -24,7 +24,7 @@ func newContextDataCmd(name, source string) *cobra.Command {
 			}
 			return map[string]any{"ok": true, "sourceSemantics": value}, nil
 		})}
-		schema.Flags().StringSlice("type", nil, "仅返回指定类型及公共说明；可重复或逗号分隔，默认全部")
+		schema.Flags().StringSlice("type", nil, "Return selected types and shared definitions. Repeat or separate with commas. Defaults to all")
 		root.AddCommand(schema)
 	}
 	for _, mode := range modes {
@@ -34,7 +34,7 @@ func newContextDataCmd(name, source string) *cobra.Command {
 			use += " <id>"
 			args = cobra.ExactArgs(1)
 		}
-		c := &cobra.Command{Use: use, Args: args, Short: "读取已同步数据及覆盖范围", RunE: run(func(ctx *clictx.Context, c *cobra.Command, args []string) (any, error) {
+		c := &cobra.Command{Use: use, Args: args, Short: "Read synced data and its coverage", RunE: run(func(ctx *clictx.Context, c *cobra.Command, args []string) (any, error) {
 			limit, e := contextdata.ParseLimit(flagStr(c, "limit"))
 			if e != nil {
 				return nil, errs.New(errs.CodeInvalidArgument, e.Error())
@@ -57,17 +57,17 @@ func newContextDataCmd(name, source string) *cobra.Command {
 			return contextdata.Query(ctx.Paths, source, mode, id, o, contextQueryNow())
 		})}
 		if name == "calendar" && mode == "list" {
-			c.Short = "默认查询尚未开始的日程；--all 查询全部已同步日程"
+			c.Short = "List upcoming events. Use --all to include all synced events"
 			addLastDaysFlag(c)
 		}
-		c.Flags().Bool("all", false, "全部已同步数据，含过去、进行中和未来；与日期范围互斥")
-		c.Flags().String("date", "", "来源日期 YYYY-MM-DD（位置按接收日）")
-		c.Flags().String("from-date", "", "起始日期，包含")
-		c.Flags().String("to-date", "", "结束日期，包含")
-		c.Flags().String("limit", "100", "每页条数 1..500")
-		c.Flags().String("cursor", "", "上一页 nextCursor；保持查询条件一致")
+		c.Flags().Bool("all", false, "Include all synced data, past, ongoing, and future. Conflicts with date filters")
+		c.Flags().String("date", "", "Source date YYYY-MM-DD (receipt date for locations)")
+		c.Flags().String("from-date", "", "First date, inclusive")
+		c.Flags().String("to-date", "", "Last date, inclusive")
+		c.Flags().String("limit", "100", "Items per page (1–500)")
+		c.Flags().String("cursor", "", "Previous nextCursor. Keep the query filters identical")
 		if mode == "series" {
-			c.Flags().String("metric", "", "稳定指标名，例如 steps")
+			c.Flags().String("metric", "", "Metric identifier, such as steps")
 		}
 		root.AddCommand(c)
 	}

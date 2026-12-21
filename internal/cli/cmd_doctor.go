@@ -20,9 +20,9 @@ import (
 )
 
 func newDoctorCmd() *cobra.Command {
-	c := &cobra.Command{Use: "doctor", Short: "本地环境自检：运行时/目录/keychain/config/daemon 🟢", Args: cobra.NoArgs, RunE: run(doctor)}
-	c.Flags().Bool("json", false, "JSON 输出（给脚本用）")
-	c.Flags().Bool("fix", false, "自动修复可修复的问题")
+	c := &cobra.Command{Use: "doctor", Short: "Check the runtime, directories, keychain, configuration, and daemon 🟢", Args: cobra.NoArgs, RunE: run(doctor)}
+	c.Flags().Bool("json", false, "Output JSON for scripts")
+	c.Flags().Bool("fix", false, "Repair supported issues automatically")
 	return c
 }
 
@@ -36,25 +36,25 @@ func checkDir(name, dir string, fix bool) check {
 	if !fsutil.Exists(dir) {
 		if fix {
 			if err := fsutil.EnsureDir(dir, fsutil.DirMode); err == nil {
-				return check{name, "ok", "已创建 " + dir}
+				return check{name, "ok", "Created " + dir}
 			}
 		}
-		return check{name, "warn", "目录不存在：" + dir + "（--fix 可创建）"}
+		return check{name, "warn", "Directory missing: " + dir + " (use --fix to create)"}
 	}
 	probe := filepath.Join(dir, ".yc-doctor-probe")
 	if err := os.WriteFile(probe, []byte("x"), 0o600); err != nil {
-		return check{name, "fail", "目录不可读写：" + dir}
+		return check{name, "fail", "Directory is not readable and writable: " + dir}
 	}
 	_ = os.Remove(probe)
 	info, err := os.Stat(dir)
 	if err != nil {
-		return check{name, "fail", "无法 stat：" + dir}
+		return check{name, "fail", "Cannot stat: " + dir}
 	}
 	mode := info.Mode().Perm()
 	tooOpen := mode&0o077 != 0
-	detail := dir + "（mode " + strconv.FormatUint(uint64(mode), 8) + ")"
+	detail := dir + " (mode " + strconv.FormatUint(uint64(mode), 8) + ")"
 	if tooOpen {
-		return check{name, "warn", dir + "（mode " + strconv.FormatUint(uint64(mode), 8) + "，建议收紧到 700）"}
+		return check{name, "warn", dir + " (mode " + strconv.FormatUint(uint64(mode), 8) + "; consider mode 700)"}
 	}
 	return check{name, "ok", detail}
 }
@@ -62,7 +62,7 @@ func checkDir(name, dir string, fix bool) check {
 func doctor(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	fix := flagBool(cmd, "fix")
 	checks := []check{
-		{"runtime", "ok", "原生二进制 " + version.Version + "（" + runtime.GOOS + "/" + runtime.GOARCH + "，无 Node 依赖）"},
+		{"runtime", "ok", "Native binary " + version.Version + " (" + runtime.GOOS + "/" + runtime.GOARCH + "; no Node dependency)"},
 		checkDir("root-dir", paths.RootDir(), fix),
 	}
 
@@ -70,51 +70,51 @@ func doctor(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 		if _, err := config.Load(ctx.Paths); err != nil {
 			checks = append(checks, check{"profile-config", "fail", err.Error()})
 		} else {
-			checks = append(checks, check{"profile-config", "ok", ctx.Paths.Config + " 可解析"})
+			checks = append(checks, check{"profile-config", "ok", ctx.Paths.Config + " parses successfully"})
 		}
 	} else {
-		checks = append(checks, check{"profile-config", "warn", "profile `" + ctx.Profile + "` 未初始化（yoooclaw config init）"})
+		checks = append(checks, check{"profile-config", "warn", "profile `" + ctx.Profile + "` is not initialized (run yoooclaw config init)"})
 	}
 
 	checks = append(checks, checkDir("data-dir", ctx.Paths.Data, fix))
 	if e := data.New(ctx.Paths.Data, config.DataSection{}).Check(); e != nil {
 		checks = append(checks, check{"data-index", "fail", e.Error()})
 	} else {
-		checks = append(checks, check{"data-index", "ok", "索引有效"})
+		checks = append(checks, check{"data-index", "ok", "Index valid"})
 	}
 
 	apiKey := creds.ResolveAPIKey()
 	if apiKey.Value != "" {
-		checks = append(checks, check{"api-key", "ok", "来源 " + apiKey.Source})
+		checks = append(checks, check{"api-key", "ok", "Source: " + apiKey.Source})
 	} else {
-		checks = append(checks, check{"api-key", "warn", "未配置（yoooclaw auth set-api-key）"})
+		checks = append(checks, check{"api-key", "warn", "Not configured (run yoooclaw auth set-api-key)"})
 	}
 
 	if config.Exists(ctx.Paths) {
 		if cfg, err := config.Load(ctx.Paths); err == nil {
 			token, _ := creds.ResolveGatewayToken(cfg)
 			if token.Value != "" {
-				checks = append(checks, check{"gateway-token", "ok", "来源 " + token.Source})
+				checks = append(checks, check{"gateway-token", "ok", "Source: " + token.Source})
 			} else {
-				checks = append(checks, check{"gateway-token", "warn", "未设置（yoooclaw auth token-rotate）"})
+				checks = append(checks, check{"gateway-token", "warn", "Not set (run yoooclaw auth token-rotate)"})
 			}
 		}
 	}
 
 	if keychain.Available() {
-		checks = append(checks, check{"keychain", "ok", "可用"})
+		checks = append(checks, check{"keychain", "ok", "Available"})
 	} else {
-		checks = append(checks, check{"keychain", "skip", "当前平台无可用 keychain，凭据将落文件"})
+		checks = append(checks, check{"keychain", "skip", "No supported keychain. Credentials will be stored in a file"})
 	}
 
 	state := daemon.State(ctx.Paths)
 	switch {
 	case state.Running:
-		checks = append(checks, check{"daemon", "ok", "运行中（pid " + strconv.Itoa(state.Lock.PID) + "）"})
+		checks = append(checks, check{"daemon", "ok", "Running (pid " + strconv.Itoa(state.Lock.PID) + ")"})
 	case state.Stale:
-		checks = append(checks, check{"daemon", "warn", "锁文件存在但进程不存在或身份校验不匹配"})
+		checks = append(checks, check{"daemon", "warn", "Lock file exists, but the process is absent or its identity does not match"})
 	default:
-		checks = append(checks, check{"daemon", "skip", "未运行"})
+		checks = append(checks, check{"daemon", "skip", "Stopped"})
 	}
 
 	manager := autostartManager()
@@ -134,32 +134,32 @@ func doctor(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 			_, specErr = autostart.Enable(manager, currentSpec, false)
 		}
 		if specErr != nil {
-			checks = append(checks, check{"daemon-autostart", "fail", "修复失败：" + specErr.Error()})
+			checks = append(checks, check{"daemon-autostart", "fail", "Repair failed: " + specErr.Error()})
 		} else {
-			checks = append(checks, check{"daemon-autostart", "ok", "已重新注册用户级自启服务"})
+			checks = append(checks, check{"daemon-autostart", "ok", "Re-registered user autostart service"})
 		}
 	case needsEnableRepair:
-		detail := "期望启用但系统服务缺失或未 enable（doctor --fix 可修复）"
+		detail := "Autostart requested but service missing or disabled (run doctor --fix)"
 		if executableDrift {
-			detail = "系统服务仍指向旧版本二进制（doctor --fix 可修复）"
+			detail = "Service still references an older binary (run doctor --fix)"
 		}
 		checks = append(checks, check{"daemon-autostart", "warn", detail})
 	case desired == autostart.DesiredEnabled && serviceStatus.BootWarning != "":
 		checks = append(checks, check{"daemon-autostart", "warn", serviceStatus.BootWarning})
 	case desired == autostart.DesiredEnabled && serviceStatus.Installed:
-		checks = append(checks, check{"daemon-autostart", "ok", serviceStatus.Manager + " 已启用"})
+		checks = append(checks, check{"daemon-autostart", "ok", serviceStatus.Manager + " enabled"})
 	case desired == autostart.DesiredDisabled && serviceStatus.Installed && fix:
 		if _, disableErr := autostart.Disable(manager, paths.RootDir()); disableErr != nil {
-			checks = append(checks, check{"daemon-autostart", "fail", "修复失败：" + disableErr.Error()})
+			checks = append(checks, check{"daemon-autostart", "fail", "Repair failed: " + disableErr.Error()})
 		} else {
-			checks = append(checks, check{"daemon-autostart", "ok", "已移除用户级自启服务"})
+			checks = append(checks, check{"daemon-autostart", "ok", "Removed user autostart service"})
 		}
 	case desired == autostart.DesiredDisabled && serviceStatus.Installed:
-		checks = append(checks, check{"daemon-autostart", "warn", "已关闭自启但系统服务仍存在"})
+		checks = append(checks, check{"daemon-autostart", "warn", "Autostart disabled but service still present"})
 	case desired == autostart.DesiredDisabled:
-		checks = append(checks, check{"daemon-autostart", "skip", "用户已关闭"})
+		checks = append(checks, check{"daemon-autostart", "skip", "Disabled by user"})
 	default:
-		checks = append(checks, check{"daemon-autostart", "skip", "尚未配置（下一次 config init 默认启用）"})
+		checks = append(checks, check{"daemon-autostart", "skip", "Unconfigured (next config init enables by default)"})
 	}
 
 	failed, warned := 0, 0
@@ -177,6 +177,6 @@ func doctor(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 		"ok": failed == 0, "profile": ctx.Profile,
 		"summary": map[string]any{"total": len(checks), "failed": failed, "warned": warned},
 		"checks":  checksAny,
-		"note":    "网络类自检（relay / OSS 可达性）请用 yoooclaw gateway test / tunnel +test",
+		"note":    "Use yoooclaw gateway test or tunnel +test for Relay and OSS network diagnostics",
 	}, nil
 }

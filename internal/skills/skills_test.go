@@ -118,7 +118,7 @@ func TestShareSkillScopes(t *testing.T) {
 	for _, flag := range []string{
 		"overview --date today", "--count-only", "received", "sent", "others",
 		"--scope organization", "--scope received", "--scope public",
-		"`id` 作为 `<assetId>`", "`get <assetId>` 读取 `content`", "`download <assetId>`", "`path`",
+		"`id` as `<assetId>`", "`get <assetId>` to read `content`", "`download <assetId>`", "`path`",
 		"get <assetId> --organization", "download <assetId> --organization", "YOOOCLAW_SHARE_ADMIN_REQUIRED",
 	} {
 		if !strings.Contains(string(body), flag) {
@@ -140,7 +140,7 @@ func TestLightSkillRoutesScreenDisplay(t *testing.T) {
 			break
 		}
 	}
-	if !strings.Contains(description, "硬件屏幕显示") {
+	if !strings.Contains(description, "device screen") {
 		t.Fatalf("yoooclaw-light description does not route screen display: %q", description)
 	}
 
@@ -148,7 +148,7 @@ func TestLightSkillRoutesScreenDisplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(skill), "硬件屏幕显示") ||
+	if !strings.Contains(string(skill), "device screen") ||
 		!strings.Contains(string(skill), "references/one-shot.md") {
 		t.Fatal("yoooclaw-light must route screen display to the one-shot reference")
 	}
@@ -163,7 +163,7 @@ func TestLightSkillRoutesScreenDisplay(t *testing.T) {
 	for _, required := range []string{
 		"`--title`",
 		"`--reason`",
-		"30 个字符以内",
+		"30 characters",
 		"展示请求已下发",
 		"`green-steady`",
 	} {
@@ -460,9 +460,9 @@ func TestInstallRemovesDeprecatedBundledSkills(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
-		"yoooclaw-notification-query": "已并入 yoooclaw-context-query",
-		"yoooclaw-lightrule-create":   "已并入 yoooclaw-light",
-		"yoooclaw-recordings-process": "此 Skill 已停止随 CLI 提供",
+		"yoooclaw-notification-query": "Merged into yoooclaw-context-query",
+		"yoooclaw-lightrule-create":   "Merged into yoooclaw-light",
+		"yoooclaw-recordings-process": "This skill is no longer bundled with the CLI",
 	} {
 		if removed[name] != want {
 			t.Errorf("%s removal reason = %q, want %q", name, removed[name], want)

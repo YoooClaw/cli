@@ -20,44 +20,44 @@ import (
 )
 
 func newRecordingCmd() *cobra.Command {
-	c := &cobra.Command{Use: "recording", Short: "录音查询与 ASR 配置 🟢"}
+	c := &cobra.Command{Use: "recording", Short: "Query recordings and configure ASR 🟢"}
 
-	list := &cobra.Command{Use: "list", Short: "列出所有录音 🟢", Args: cobra.NoArgs, RunE: run(recordingList)}
-	list.Flags().String("status", "", "按录音来源状态过滤")
-	list.Flags().String("client", "", "按 clientLabel 过滤；all 为全部")
-	list.Flags().String("from", "", "录音时间起点（含，ISO 8601 或 YYYY-MM-DD）")
-	list.Flags().String("to", "", "录音时间终点（不含，ISO 8601 或 YYYY-MM-DD）")
+	list := &cobra.Command{Use: "list", Short: "List recordings 🟢", Args: cobra.NoArgs, RunE: run(recordingList)}
+	list.Flags().String("status", "", "Filter by recording source status")
+	list.Flags().String("client", "", "Filter by clientLabel (all includes every client)")
+	list.Flags().String("from", "", "Inclusive start (ISO 8601 or local YYYY-MM-DD)")
+	list.Flags().String("to", "", "Exclusive end (ISO 8601 or local YYYY-MM-DD)")
 	addLastDaysFlag(list)
-	list.Flags().String("source", "all", "录音来源：all | mobile_app | capture_app（smart_hardware 为 mobile_app 别名）")
-	status := &cobra.Command{Use: "status <id>", Short: "查看单条录音详情 🟢", Args: cobra.ExactArgs(1), RunE: run(recordingStatusCmd)}
-	status.Flags().String("source", "all", "录音来源：all | mobile_app | capture_app（smart_hardware 为 mobile_app 别名）")
-	storagePath := &cobra.Command{Use: "storage-path", Short: "打印录音存储目录绝对路径 🟢", Args: cobra.NoArgs, RunE: run(recordingStoragePath)}
+	list.Flags().String("source", "all", "Recording source: all | mobile_app | capture_app (smart_hardware aliases mobile_app)")
+	status := &cobra.Command{Use: "status <id>", Short: "Show recording details 🟢", Args: cobra.ExactArgs(1), RunE: run(recordingStatusCmd)}
+	status.Flags().String("source", "all", "Recording source: all | mobile_app | capture_app (smart_hardware aliases mobile_app)")
+	storagePath := &cobra.Command{Use: "storage-path", Short: "Print the absolute recording storage directory 🟢", Args: cobra.NoArgs, RunE: run(recordingStoragePath)}
 
-	setupAsr := &cobra.Command{Use: "setup-asr", Short: "交互式配置 ASR 转写参数 🟢", Args: cobra.NoArgs, RunE: run(recordingSetupAsr)}
-	setupAsr.Flags().String("mode", "", "api | local（默认 api）")
-	setupAsr.Flags().String("api-key", "", "api 模式：可选；留空则用 account ock- key")
-	setupAsr.Flags().String("endpoint", "", "api 模式：自定义 model-proxy 端点")
-	setupAsr.Flags().String("language", "", "api 模式：语言提示，如 auto / zh / zh-CN / zh-TW / zh-Hant / en")
-	setupAsr.Flags().String("model", "", "local 模式：Whisper 模型名")
-	setupAsr.Flags().Bool("non-interactive", false, "跳过向导，从参数构造配置")
+	setupAsr := &cobra.Command{Use: "setup-asr", Short: "Configure ASR transcription interactively 🟢", Args: cobra.NoArgs, RunE: run(recordingSetupAsr)}
+	setupAsr.Flags().String("mode", "", "api | local (defaults to api)")
+	setupAsr.Flags().String("api-key", "", "API mode: optional; defaults to the account ock- key")
+	setupAsr.Flags().String("endpoint", "", "API mode: custom model-proxy endpoint")
+	setupAsr.Flags().String("language", "", "API mode: language hint such as auto / zh / zh-CN / zh-TW / zh-Hant / en")
+	setupAsr.Flags().String("model", "", "Local mode: Whisper model name")
+	setupAsr.Flags().Bool("non-interactive", false, "Build configuration from arguments without the wizard")
 
-	events := &cobra.Command{Use: "events", Short: "查询录音状态事件流（JSONL）🟢", Args: cobra.NoArgs, RunE: run(recordingEvents)}
-	events.Flags().String("id", "", "只看某条录音的事件")
-	events.Flags().String("since", "", "回看时间窗，如 10m / 1h / 24h")
-	events.Flags().Bool("watch", false, "持续跟随新事件（本 build 暂返回快照）")
-	events.Flags().String("limit", "200", "返回条数上限")
+	events := &cobra.Command{Use: "events", Short: "Read recording status events (JSONL)", Args: cobra.NoArgs, RunE: run(recordingEvents)}
+	events.Flags().String("id", "", "Filter events by recording")
+	events.Flags().String("since", "", "Lookback window, such as 10m / 1h / 24h")
+	events.Flags().Bool("watch", false, "Follow new events (this build returns a snapshot)")
+	events.Flags().String("limit", "200", "Maximum number of results")
 
-	latest := &cobra.Command{Use: "+latest", Short: "展示最新一条录音详情", Args: cobra.NoArgs, RunE: run(recordingLatest)}
-	latest.Flags().String("source", "all", "录音来源：all | mobile_app | capture_app（smart_hardware 为 mobile_app 别名）")
-	today := &cobra.Command{Use: "+today", Short: "列出本地自然日内的今日录音", Args: cobra.NoArgs, RunE: run(recordingToday)}
-	today.Flags().String("status", "", "按录音来源状态过滤")
-	today.Flags().String("client", "", "按 clientLabel 过滤；all 为全部")
-	today.Flags().String("source", "all", "录音来源：all | mobile_app | capture_app（smart_hardware 为 mobile_app 别名）")
+	latest := &cobra.Command{Use: "+latest", Short: "Show the latest recording", Args: cobra.NoArgs, RunE: run(recordingLatest)}
+	latest.Flags().String("source", "all", "Recording source: all | mobile_app | capture_app (smart_hardware aliases mobile_app)")
+	today := &cobra.Command{Use: "+today", Short: "List recordings for the current local calendar day", Args: cobra.NoArgs, RunE: run(recordingToday)}
+	today.Flags().String("status", "", "Filter by recording source status")
+	today.Flags().String("client", "", "Filter by clientLabel (all includes every client)")
+	today.Flags().String("source", "all", "Recording source: all | mobile_app | capture_app (smart_hardware aliases mobile_app)")
 
-	deleteCmd := &cobra.Command{Use: "delete <id>", Short: "删除录音（索引与本地文件）🟢", Args: cobra.ExactArgs(1), RunE: run(recordingDelete)}
-	deleteCmd.Flags().String("source", recordingSourceMobileApp, "录音来源：mobile_app | capture_app（smart_hardware 为 mobile_app 别名）")
-	deleteCmd.Flags().Bool("local-only", false, "仅清理本地文件，保留索引等待重新下载")
-	deleteCmd.Flags().Bool("yes", false, "跳过删除确认（非交互调用必须显式传入）")
+	deleteCmd := &cobra.Command{Use: "delete <id>", Short: "Delete a recording, its index entry and local files", Args: cobra.ExactArgs(1), RunE: run(recordingDelete)}
+	deleteCmd.Flags().String("source", recordingSourceMobileApp, "Recording source: mobile_app | capture_app (smart_hardware aliases mobile_app)")
+	deleteCmd.Flags().Bool("local-only", false, "Remove only local files and retain the index for download")
+	deleteCmd.Flags().Bool("yes", false, "Skip deletion confirmation (required for non-interactive calls)")
 
 	c.AddCommand(list, status, storagePath, setupAsr, events, latest, today, deleteCmd)
 	return c
@@ -72,7 +72,7 @@ func parseRecordingDeleteSource(raw string) (string, error) {
 		return capturerecording.SourceType, nil
 	default:
 		return "", errs.Newf(errs.CodeInvalidArgument,
-			"--source 只能是 mobile_app 或 capture_app（smart_hardware 为 mobile_app 别名，收到 %q）", raw)
+			"--source must be mobile_app or capture_app (smart_hardware aliases mobile_app; got %q)", raw)
 	}
 }
 
@@ -85,16 +85,16 @@ func recordingDelete(ctx *clictx.Context, cmd *cobra.Command, args []string) (an
 	}
 	localOnly := flagBool(cmd, "local-only")
 	if !flagBool(cmd, "yes") {
-		question := "确认删除录音 `" + args[0] + "`？索引与本地文件将一并删除。"
+		question := "Delete recording `" + args[0] + "` and its local files and index entry?"
 		if localOnly {
-			question = "确认清理录音 `" + args[0] + "` 的本地文件？索引会保留并等待重新下载。"
+			question = "Clear local files for recording `" + args[0] + "` and retain its index entry for download?"
 		}
 		ok, err := prompt.Confirm(question, false)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, errs.New(errs.CodeConfirmationRequired, "已取消")
+			return nil, errs.New(errs.CodeConfirmationRequired, "Cancelled")
 		}
 	}
 	if err := daemon.AssertRunning(ctx.Paths); err != nil {
@@ -133,7 +133,7 @@ const (
 	recordingSourceAll               = "all"
 	recordingSourceMobileApp         = "mobile_app"
 	recordingSourceSmartHardware     = "smart_hardware" // 兼容旧参数的别名，内部统一为 mobile_app
-	recordingSourceSmartHardwareName = "YoooClaw 智能硬件"
+	recordingSourceSmartHardwareName = "YoooClaw smart hardware"
 )
 
 func recordingSourceName(sourceType string) string {
@@ -165,7 +165,7 @@ func parseRecordingSource(raw string) (string, error) {
 		return recordingSourceMobileApp, nil
 	default:
 		return "", errs.Newf(errs.CodeInvalidArgument,
-			"--source 必须是 all、mobile_app 或 capture_app（smart_hardware 为 mobile_app 别名，收到 %q）", raw)
+			"--source must be all, mobile_app, or capture_app (smart_hardware aliases mobile_app; got %q)", raw)
 	}
 }
 
@@ -175,7 +175,7 @@ func recordingList(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, er
 		return nil, err
 	}
 	if from != nil && to != nil && !from.Before(*to) {
-		return nil, errs.New(errs.CodeInvalidArgument, "--from 必须早于 --to")
+		return nil, errs.New(errs.CodeInvalidArgument, "--from must be earlier than --to")
 	}
 	return recordingListRange(cmd.Context(), ctx, flagStr(cmd, "status"), flagStr(cmd, "client"), flagStr(cmd, "source"), from, to)
 }
@@ -338,7 +338,7 @@ func parseRecordingBoundary(raw, flagName string) (*time.Time, error) {
 	parsed, ok := recording.ParseTime(raw)
 	if !ok {
 		return nil, errs.Newf(errs.CodeInvalidArgument,
-			"%s 必须是 ISO 8601 时间或 YYYY-MM-DD（收到 %q）", flagName, raw)
+			"%s must be an ISO 8601 timestamp or YYYY-MM-DD (got %q)", flagName, raw)
 	}
 	return &parsed, nil
 }
@@ -385,14 +385,14 @@ func recordingStatusCmd(ctx *clictx.Context, cmd *cobra.Command, args []string) 
 		}
 	}
 	if len(matches) == 0 {
-		return nil, errs.New(errs.CodeNotFound, "录音不存在："+args[0])
+		return nil, errs.New(errs.CodeNotFound, "Recording not found: "+args[0])
 	}
 	if len(matches) > 1 && source == recordingSourceAll {
 		sources := make([]string, len(matches))
 		for i := range matches {
 			sources[i] = matches[i].sourceType
 		}
-		return nil, errs.New(errs.CodeInvalidArgument, "录音 ID 在多个来源中重复，请使用 --source 指定来源",
+		return nil, errs.New(errs.CodeInvalidArgument, "Recording ID exists in multiple sources. Select one with --source",
 			map[string]any{"id": args[0], "sources": sources})
 	}
 	return map[string]any{"ok": true, "recording": matches[0].detail}, nil
@@ -453,7 +453,7 @@ func parseSince(input string) (*time.Time, error) {
 	}
 	m := sinceRE.FindStringSubmatch(strings.TrimSpace(input))
 	if m == nil {
-		return nil, errs.Newf(errs.CodeInvalidArgument, `--since 格式应为 <数字><单位>，单位 s/m/h/d（收到 "%s"）`, input)
+		return nil, errs.Newf(errs.CodeInvalidArgument, `--since must use a number followed by s/m/h/d (got "%s")`, input)
 	}
 	n, _ := strconv.Atoi(m[1])
 	unit := map[string]time.Duration{"s": time.Second, "m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[m[2]]
@@ -539,23 +539,23 @@ func recordingSetupAsr(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any
 		}
 		mode = strings.ToLower(mode)
 		if mode == "api" {
-			if apiKey, err = prompt.Ask("API key（留空则使用 account ock- key）", apiKey); err != nil {
+			if apiKey, err = prompt.Ask("API key (leave blank to use the account ock- key)", apiKey); err != nil {
 				return nil, err
 			}
-			if endpoint, err = prompt.Ask("model-proxy endpoint（留空走默认）", endpoint); err != nil {
+			if endpoint, err = prompt.Ask("Model-proxy endpoint (leave blank for default)", endpoint); err != nil {
 				return nil, err
 			}
-			if language, err = prompt.Ask("语言提示（auto / zh / zh-CN / zh-TW / zh-Hant / en）", firstNonEmpty(language, "auto")); err != nil {
+			if language, err = prompt.Ask("Language hint (auto / zh / zh-CN / zh-TW / zh-Hant / en)", firstNonEmpty(language, "auto")); err != nil {
 				return nil, err
 			}
 		} else if mode == "local" {
-			if model, err = prompt.Ask("Whisper 模型（留空走推荐值）", model); err != nil {
+			if model, err = prompt.Ask("Whisper model (leave blank for recommended value)", model); err != nil {
 				return nil, err
 			}
 		}
 	}
 	if mode != "api" && mode != "local" {
-		return nil, errs.Newf(errs.CodeInvalidArgument, `--mode 必须是 api 或 local（收到 "%s"）`, mode)
+		return nil, errs.Newf(errs.CodeInvalidArgument, `--mode must be api or local (got "%s")`, mode)
 	}
 
 	cfg := buildAsrConfig(mode, apiKey, endpoint, language, model)

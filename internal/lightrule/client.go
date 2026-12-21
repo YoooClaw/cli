@@ -196,7 +196,7 @@ func (c *Client) resolveIdentifier(identifier string) (id, name string, err erro
 			return nonEmptyString(rule["id"]), nonEmptyString(rule["name"]), nil
 		}
 	}
-	return "", "", &APIError{Code: "NOT_FOUND", Message: "灯效规则 '" + normalized + "' 不存在"}
+	return "", "", &APIError{Code: "NOT_FOUND", Message: "Lighting rule '" + normalized + "' does not exist"}
 }
 
 // request 发起一次云端请求并解包 ResponseBean{code,msg,data}：
@@ -204,7 +204,7 @@ func (c *Client) resolveIdentifier(identifier string) (id, name string, err erro
 func (c *Client) request(method, path string, body map[string]any) (map[string]any, error) {
 	apiKey := strings.TrimSpace(c.APIKey)
 	if apiKey == "" {
-		return nil, &APIError{Code: "AUTH_REQUIRED", Message: "API Key 未配置，请先 `yoooclaw auth set-api-key -`"}
+		return nil, &APIError{Code: "AUTH_REQUIRED", Message: "API key missing. Run yoooclaw auth set-api-key -"}
 	}
 
 	base := c.BaseURL
@@ -351,12 +351,12 @@ func decorateRemoteErrorMessage(message, url, apiKey string) string {
 		return message
 	}
 	if strings.Contains(url, APIPath) {
-		return message + "。请求已命中插件侧 API " + APIPath + "，插件侧鉴权应只使用 " +
-			"X-Api-Key-Id；当前 401 来自云端 JWT 鉴权层，说明该插件前缀没有被网关/服务端放行到 API Key 鉴权。" +
-			"请后端检查网关白名单和 Notification Intelligence Service 插件路由：" + url
+		return message + ". Request reached plugin API " + APIPath + ", which should authenticate using " +
+			"X-Api-Key-Id. This 401 came from cloud JWT authentication; check gateway routing for the plugin prefix." +
+			"Check the gateway allowlist and Notification Intelligence Service plugin route: " + url
 	}
-	return message + "。灯效规则应调用插件侧 API " + APIPath + "，并通过 X-Api-Key-Id 鉴权；" +
-		"当前请求可能命中了 App 端 JWT 接口：" + url
+	return message + ". Lighting rules should call the plugin API " + APIPath + " with X-Api-Key-Id authentication. " +
+		"The request may have reached an app JWT endpoint: " + url
 }
 
 func isNotFound(err error) bool {

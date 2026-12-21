@@ -278,3 +278,45 @@ func TestAssetsConcurrentUploadReadAndSnapshotAcquisition(t *testing.T) {
 		t.Fatal("forged internal header authenticated")
 	}
 }
+
+func TestNotificationAssetDisplayLanguage(t *testing.T) {
+	s, ts := newTestServer(t, "")
+	const pkg = "com.bytedance.ee.lark"
+	const english = "Feishu - AI Work Platform"
+	var rows bytes.Buffer
+	for _, label := range []string{english, pkg, "Work Chat", "飞书"} {
+		fmt.Fprintf(&rows, `{"appName":%q,"appDisplayName":%q,"timestamp":"2026-10-22T00:00:00Z"}`+"\n", pkg, label)
+	}
+	assetFile(t, s.ctx.Paths.Notifications, "2026-10-22.jsonl", rows.Bytes())
+	var latestID string
+	for _, tc := range []struct{ tag, header, want string }{
+		{"zh-CN", "", "飞书"}, {"en-US", "zh-Hans,en;q=0.5", "飞书"}, {"en-US", "", english},
+	} {
+		gatewayData(t, asClient(t, "POST", ts.URL+"/gateway/plugin.locale.set", "phone", fmt.Sprintf(`{"locale":%q}`, tc.tag)))
+		req := httptest.NewRequest("POST", "/assets/notifications?limit=50", strings.NewReader(`{"method":"GET","body":null}`))
+		req.Header.Set("Accept-Language", tc.header)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		got := assetResponse(t, w)
+		names := map[string]int{}
+		for _, item := range got.Items {
+			if item.Data["appName"] != pkg {
+				t.Fatal(item)
+			}
+			names[item.Data["appDisplayName"].(string)]++
+		}
+		if names[tc.want] != 3 || names["Work Chat"] != 1 {
+			t.Fatal(tc, names)
+		}
+		req = httptest.NewRequest("POST", "/assets/summary?date=2026-10-22&types=notifications", strings.NewReader(`{"method":"GET","body":null}`))
+		req.Header.Set("Accept-Language", tc.header)
+		w = httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		summary := decodeSummaryHTTP(t, w.Code, w.Header(), w.Body.Bytes())
+		latest := summary.Assets["notifications"].Latest
+		if latest == nil || latest.Data["appDisplayName"] != tc.want || latest.RecordID == "" || (latestID != "" && latestID != latest.RecordID) {
+			t.Fatalf("locale %+v, latest %+v, previous ID %s", tc, latest, latestID)
+		}
+		latestID = latest.RecordID
+	}
+}

@@ -37,12 +37,12 @@ func Open(ctx context.Context, dir string) (*Repository, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, errs.New(
 			errs.CodeVoiceStorageNotFound,
-			"未找到语音输入 JSONL 历史目录",
+			"Voice input JSONL history directory not found",
 			map[string]any{"path": historyPath},
 		)
 	}
 	if err != nil || !info.IsDir() {
-		return nil, storageError(historyPath, "语音输入 JSONL 历史目录不可用", err)
+		return nil, storageError(historyPath, "Voice input JSONL history directory unavailable", err)
 	}
 	return &Repository{dir: dir, historyPath: historyPath}, nil
 }
@@ -85,7 +85,7 @@ type historyFile struct {
 func (r *Repository) historyFiles(ctx context.Context, opts Query) ([]historyFile, error) {
 	entries, err := os.ReadDir(r.historyPath)
 	if err != nil {
-		return nil, storageError(r.historyPath, "无法列出语音输入 JSONL 历史", err)
+		return nil, storageError(r.historyPath, "Cannot list voice input JSONL history", err)
 	}
 
 	// 文件日期使用采集设备当时的本地日。边界前后各保留一天，再逐条按
@@ -129,20 +129,20 @@ func (r *Repository) readHistoryFile(ctx context.Context, path string) ([]source
 		return nil, nil // writer 清理/切换文件与目录枚举并发发生
 	}
 	if err != nil {
-		return nil, storageError(path, "无法打开语音输入 JSONL 历史", err)
+		return nil, storageError(path, "Cannot open voice input JSONL history", err)
 	}
 	defer file.Close()
 
 	info, err := file.Stat()
 	if err != nil {
-		return nil, storageError(path, "无法读取语音输入 JSONL 文件信息", err)
+		return nil, storageError(path, "Cannot stat voice input JSONL file", err)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, info.Size()))
 	if err != nil {
-		return nil, storageError(path, "无法读取语音输入 JSONL 历史", err)
+		return nil, storageError(path, "Cannot read voice input JSONL history", err)
 	}
 	if len(raw) == 0 {
 		return []sourceHistoryItem{}, nil
@@ -287,7 +287,7 @@ func (r *Repository) List(ctx context.Context, opts Query) ([]HistoryItem, error
 func (r *Repository) Show(ctx context.Context, voiceID string) (*HistoryItem, error) {
 	voiceID = strings.TrimSpace(voiceID)
 	if voiceID == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "voice_id 不能为空")
+		return nil, errs.New(errs.CodeInvalidArgument, "voice_id cannot be empty")
 	}
 	files, err := r.historyFiles(ctx, Query{})
 	if err != nil {
@@ -305,7 +305,7 @@ func (r *Repository) Show(ctx context.Context, voiceID string) (*HistoryItem, er
 			}
 		}
 	}
-	return nil, errs.New(errs.CodeNotFound, fmt.Sprintf("语音输入历史不存在：%s", voiceID))
+	return nil, errs.New(errs.CodeNotFound, fmt.Sprintf("Voice input entry not found: %s", voiceID))
 }
 
 // Apps 返回查询范围内按真实 app_id 去重后的候选。app_id 为空时退化为按

@@ -46,7 +46,7 @@ func (s *server) handleMonitors(w http.ResponseWriter, r *http.Request, path str
 		rest := path[len("/monitors/"):]
 		idx := strings.LastIndex(rest, "/")
 		if idx < 0 {
-			writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "未知路径："+path))
+			writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "Unknown path: "+path))
 			return
 		}
 		name := decodePathSeg(rest[:idx])
@@ -54,7 +54,7 @@ func (s *server) handleMonitors(w http.ResponseWriter, r *http.Request, path str
 		ok, _ := monitor.SetEnabled(p, name, enabled)
 		writeJSON(w, 200, map[string]any{"ok": ok, "name": name, "enabled": enabled})
 	default:
-		writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "未知路径："+path))
+		writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "Unknown path: "+path))
 	}
 }
 
@@ -94,7 +94,7 @@ func (s *server) handleTunnel(w http.ResponseWriter, r *http.Request, path strin
 		}
 		reconnected, missing := sup.Reconnect(client)
 		if missing != "" {
-			writeJSON(w, 404, errBody("YOOOCLAW_TUNNEL_LABEL_NOT_FOUND", "隧道不存在："+missing))
+			writeJSON(w, 404, errBody("YOOOCLAW_TUNNEL_LABEL_NOT_FOUND", "Tunnel not found: "+missing))
 			return
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "mode": "relay", "reconnected": true, "labels": reconnected})
@@ -109,7 +109,7 @@ func (s *server) handleTunnel(w http.ResponseWriter, r *http.Request, path strin
 		if clientLabel == "" || clientLabel == "all" {
 			clientLabel = "local"
 		} else if !s.hasCredentialLabel(clientLabel) {
-			writeJSON(w, 404, errBody("YOOOCLAW_TUNNEL_LABEL_NOT_FOUND", "隧道不存在："+clientLabel))
+			writeJSON(w, 404, errBody("YOOOCLAW_TUNNEL_LABEL_NOT_FOUND", "Tunnel not found: "+clientLabel))
 			return
 		}
 		res := s.storage.Ingest([]notif.RawNotification{{
@@ -120,7 +120,7 @@ func (s *server) handleTunnel(w http.ResponseWriter, r *http.Request, path strin
 		ok := res.Ingested > 0 || res.DedupedByID > 0 || res.DedupedByContent > 0
 		writeJSON(w, 200, map[string]any{"ok": ok, "mode": s.relayStatusPayload()["mode"], "clientLabel": clientLabel, "loopback": map[string]any{"ok": ok}})
 	default:
-		writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "未知路径："+path))
+		writeJSON(w, 404, errBody("YOOOCLAW_NOT_FOUND", "Unknown path: "+path))
 	}
 }
 
@@ -150,14 +150,14 @@ func filterRelayTunnels(value any, label string) any {
 func decodeBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "读取请求体失败"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Cannot read request body"))
 		return false
 	}
 	if len(data) == 0 {
 		return true
 	}
 	if json.Unmarshal(data, out) != nil {
-		writeJSON(w, 400, errBody("INVALID_PARAMS", "请求体不是合法 JSON"))
+		writeJSON(w, 400, errBody("INVALID_PARAMS", "Request body must be valid JSON"))
 		return false
 	}
 	return true
