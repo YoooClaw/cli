@@ -1,6 +1,6 @@
 ---
 name: yoooclaw-todo
-description: Create, edit, complete, reopen or delete personal YoooClaw App todos. Query explicitly selected App todos or follow up on a selected item. Route general schedule queries (“今天有什么事情/日程/安排/待办”) to yoooclaw-context-query. Examples include “Add a todo to call Alex tomorrow at three.” and “加个待办，明天下午三点给 Alex 打电话。”
+description: Create, edit, complete, reopen or delete personal YoooClaw App todos. Query explicitly selected App todos or follow up on a selected item. Examples include “Add a todo to call Alex tomorrow at three.” and “加个待办，明天下午三点给 Alex 打电话。”
 ---
 
 # App todos
@@ -13,7 +13,7 @@ Use `yoooclaw --format json todo` (or yc), CLI 0.11.0 or later. Use existing loc
 
 ## Choose the source
 
-Route general read-only plans/tasks queries to yoooclaw-context-query across calendars, reminders and App todos. Use this Skill for explicit App todo queries and selected-item follow-ups. Default unspecified personal todo writes here, e.g. “创建明天下午三点的会议待办” or “把会议待办改到四点”. Installed third-party tools and the word “日程” do not select an external platform. Follow the explicitly named platform or the selected record. App todos do not invite attendees or manage meetings.
+Use this Skill for explicit App todo queries and selected-item follow-ups. Default unspecified personal todo writes here, e.g. “创建明天下午三点的会议待办” or “把会议待办改到四点”. Installed third-party tools and the word “日程” do not select an external platform. Follow the explicitly named platform or the selected record. App todos do not invite attendees or manage meetings.
 
 If the requested external platform fails or lacks authorization, report that outcome. Write an App todo only if the user subsequently selects this destination.
 

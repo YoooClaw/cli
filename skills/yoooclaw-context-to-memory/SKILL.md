@@ -1,7 +1,7 @@
 ---
 name: yoooclaw-context-to-memory
 description: |
-  Memory from synchronized notifications, calendars, location history, health statistics and medication/workout/intake/mood records, system reminders, and saved web pages. Use when the user asks to learn about them from these sources, persist sourced facts, or resume memory learning. Read-only questions use yoooclaw-context-query.
+  Memory from synchronized notifications, calendars, location history, health statistics and medication/workout/intake/mood records, system reminders, and saved web pages. Use when the user asks to learn about them from these sources, persist sourced facts, or resume memory learning.
   Examples include “Learn my weekly routine from my synced calendars.” and “从已同步的日历里学习我的每周安排。”.
 ---
 

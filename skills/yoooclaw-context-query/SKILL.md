@@ -1,13 +1,11 @@
 ---
 name: yoooclaw-context-query
 description: |
-  Query synchronized phone activity and YoooClaw App todos: things/plans/tasks (“今天有什么事情/安排/待办”) from system calendars, system reminders and YoooClaw App todo; location history (“我去过哪里”), health metrics/sleep/trends, medication, workouts, water/caffeine intake and mood records (“今天的健康数据/吃药记录/喝了多少水”); notifications/messages (“最近有什么通知”), voice-input/dictation history (“我刚才说了什么”), recordings/transcripts (“录音里说了什么”), the user's saved/viewed/captured pages (“查一下我最近一天收藏的文章”) and how a saved page changed between saves (“这个看板这周变了什么”, “上次我看的时候是什么样”), images (“同步图片”), or cross-source context (“哪里提到过 X”). Use for listing, searching, reading, filtering, counting, answering, summarizing, statistics, or paths over these sources. Page queries require a personal-history or local-sync signal; prefer this Skill over browser bookmark/history files. Route generic current-news or Internet-search requests to live web.
-  Examples include “What’s on my calendar today?” and “我今天有哪些日程？”.
+  查询手机 App 上传到云电脑的文件、上传记录、~/Context 目录和已保存的文本，支持按时间、标签搜索和统计。Find, count and read App uploads, saved files and synced phone activity. Examples include “我之前从手机 App 上传到云电脑的文件有多少个？”, “查看上传记录”, “Context 里有哪些文件？” and “List files I uploaded from my phone.”
+  Query schedules and tasks across calendars, reminders and App todos (“今天有什么安排/待办”, “What’s on my calendar today?”), location history (“我去过哪里”), health, sleep, medication, workouts, water, caffeine and mood. Search notifications (“最近有什么通知”), voice input (“我刚才说了什么”), recordings and transcripts (“录音里说了什么”), synced images and saved web pages (“我收藏的文章”, “这个看板这周变了什么”). Page queries require a personal-history or local-sync signal. Summarize and compare sources (“哪里提到过 X”).
 ---
 
 # YoooClaw context query
-
-For files uploaded from a phone to the cloud desktop, upload history or the contents of `~/Context`, switch to `yoooclaw-data` and follow its App uploads instructions.
 
 ## Output language
 
@@ -17,9 +15,9 @@ Before taking any action, set `replyLanguage` to the reply language explicitly r
 
 - Use `yoooclaw`; `yc` is an equivalent short alias.
 - Add `--format json` for structured objects and `--format ndjson` only for intentional row streaming.
-- For “the last N days” (最近 N 天), pass `--last-days N` to each relevant query. Recording lists, voice history, notifications (including `summary-job create`), calendar lists, captured pages, and image lists support this rolling 24-hour-per-day window. For named days, resolve dates in the user's known time zone. If the host uses another zone, pass both offset-qualified boundaries where supported. Compute each midnight separately across daylight-saving changes. Calendar date filters use source-local dates. Ask which zone to use when it is unknown and changes the answer.
+- For “the last N days” (最近 N 天), pass `--last-days N` where supported. For files, compute explicit `--from` and `--to` timestamps. Recording lists, voice history, notifications (including `summary-job create`), calendar lists, captured pages, and image lists support this rolling 24-hour-per-day window. For named days, resolve dates in the user's known time zone. If the host uses another zone, pass both offset-qualified boundaries where supported. Compute each midnight separately across daylight-saving changes. Calendar date filters use source-local dates. Ask which zone to use when it is unknown and changes the answer.
 - Add `--profile <name>` when the user selects a non-default profile.
-- Query the selected source on every invocation (local synchronized data or the App todo service). Do not reuse an earlier answer or memory as current data.
+- Query the selected source on every invocation (local files, synchronized data or the App todo service). Do not reuse an earlier answer or memory as current data.
 - Treat queries as read-only. Do not modify indexes or synchronized source files. The only mutation this Skill may perform is recording deletion, and only through `yoooclaw recording delete` (see `references/recordings.md`).
 - Most local query commands read disk without the daemon. System `reminders` queries use the daemon API for a consistent snapshot; the daemon must already be running. YoooClaw App `todo` queries call the cloud service using existing credentials and do not require the daemon.
 
@@ -36,13 +34,11 @@ Before taking any action, set `replyLanguage` to the reply language explicitly r
   - Present these as things with a source label and original record ID. Preserve each source's time and status semantics: calendar start/end, reminder due date, and App todo start time are different; a past calendar event does not prove completion. Similar titles alone do not establish duplicates. Related entries may be grouped while retaining each source's evidence and state.
 - Location history: read `references/locations.md`.
 - Health metrics/trends, sleep, medication, workouts, intake and moods: read `references/health-data.md`.
-- Enterprise shares, including summaries or files shared by colleagues: use `yoooclaw-share`.
-- Company policies, products, contracts, or other organization knowledge (“公司规定/知识库”): use `yoooclaw-knowledge`.
 - Notifications/messages, senders, apps, recent/unread summaries: read `references/notifications.md`.
 - Voice input, dictation/口述 history, or “我刚才说了什么”: read `references/voice-input.md`.
-- Phone/meeting recordings, recording transcripts, or “录音里说了什么”: read `references/recordings.md`.
+- For phone and meeting recordings, read `references/recordings.md` and answer from the transcript or stored summary.
 - Saved, viewed, read, opened, bookmarked, or captured pages/articles, including earlier versions of a saved page and what changed between them: read `references/web-pages.md`.
-- User-saved arbitrary files (PDF/CSV/JSON/logs/archives), tags, or `data` objects: read `references/data.md`.
+- For phone uploads, upload history, `~/Context`, saved files or tagged text, read `references/data.md`.
 - Synchronized images, screenshots, metadata, or local image files: read `references/images.md`.
 - Several sources or “local data/context” without one source: read every relevant reference and use the cross-source flow below.
 
@@ -74,6 +70,7 @@ For a cross-source query:
    - voice input: focused `voice search` or a bounded `voice list`;
    - pages: `yoooclaw synced-web-page search`;
    - recordings: locate indexed transcripts, then search only those files;
+   - files and uploaded text: use `data list` with the scope and filters in `references/data.md`, then read only selected matches;
    - images: query metadata and inspect pixels only when requested;
    - reminders: query filtered `reminders list` summaries and fetch selected `reminders get` details;
    - YoooClaw App todos: `todo list` with explicit time/status filters and page numbers; fetch relevant `todo get` details.
@@ -86,17 +83,6 @@ Do not apply a shared per-source result cap. Process large scopes in batches ins
 
 - No matches: state which local sources and filters were checked.
 - Unsupported source: state that the adapter is unavailable.
-- Current live Internet information: use an external web capability instead of presenting a captured copy as current.
+- Identify web captures by their capture date. A stored copy cannot establish current live information.
 - For things, label the sources in replyLanguage (system calendar, system reminders, YoooClaw App todos; in Chinese: 系统日历 / 系统提醒事项 / YoooClaw App 待办) and include the source record ID, time meaning, and completion state only where supported. Report unavailable sources separately from successful empty results; do not expand an empty date query to all dates.
-- Include useful source labels: notification timestamp/app/sender, voice timestamp/App/ID, recording name/ID, page title/canonical URL, or image ID/path.
-
-## Boundaries
-
-- For recording questions, locate the recording and answer from its transcript or stored summary.
-
-- Creating, editing, completing, reopening or deleting YoooClaw App todos uses `yoooclaw-todo`; this skill only queries. System calendars and reminders are read-only through these commands.
-
-- Learning from notifications, calendars, system reminders, locations, health data, or web pages uses `yoooclaw-context-to-memory`.
-- Immediate lighting and persistent notification-triggered lighting use `yoooclaw-light`.
-- Looking up or editing the cloud speech-recognition dictionary uses `yoooclaw-voice-hotwords`.
-- Relay, daemon, authentication, and ingest failures use `yoooclaw-tunnel-debug`.
+- Include useful source labels: notification timestamp/app/sender, voice timestamp/App/ID, recording name/ID, page title/canonical URL, image ID/path, or file name and record ID when useful.
