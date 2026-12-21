@@ -91,6 +91,7 @@ func TestContextQueryDescriptionScopesPersonalData(t *testing.T) {
 		}
 		for _, phrase := range []string{
 			"personal-history or local-sync signal",
+			"Route generic current-news or Internet-search requests to live web",
 			"上传记录", "Context", "saved files",
 		} {
 			if !strings.Contains(skill.Description, phrase) {

@@ -8,6 +8,7 @@ description: >-
   Video examples include “生成一个小猫喝水的视频”, “帮我做一段 5 秒的海浪视频”, “把这段文字生成视频” and “做一个镜头缓慢推进森林的短片”.
   Also use for credit estimates and checking an existing video job.
   Examples include “生成这个视频要多少积分” and “刚才的视频生成好了吗”. An explicit request to create media is sufficient.
+  Route asset searches, prompt-only writing and editing existing videos elsewhere.
   Examples include “Make a five-second video of ocean waves.” and “帮我做一段 5 秒的海浪视频。”.
 ---
 

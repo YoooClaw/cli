@@ -30,4 +30,5 @@ yoooclaw todo get '<todoId-from-list>' --format json
   as an unavailable source, not an empty list. Do not change credentials or create
   replacement todos when queries fail.
 - Cite the source in replyLanguage (“YoooClaw App todos” / “YoooClaw App 待办”), ID, title, start/all-day time and actual completion
-  state. Keep all todo queries read-only.
+  state. Querying does not authorize completion or any other mutation; route App
+  todo write requests to `yoooclaw-todo`.

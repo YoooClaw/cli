@@ -1,7 +1,7 @@
 ---
 name: yoooclaw-knowledge
 description: |
-  Answer questions from the organization's knowledge base about internal policies, processes, products, contracts, customers, pricing or deadlines, and list indexed documents. Examples include “What is our refund policy?”, “Which documents are indexed?”, “查知识库”, “公司规定是什么” and “知识库里有哪些文档”.
+  Answer questions from the organization's knowledge base about internal policies, processes, products, contracts, customers, pricing or deadlines, and list indexed documents. Examples include “What is our refund policy?”, “Which documents are indexed?”, “查知识库”, “公司规定是什么” and “知识库里有哪些文档”. Use yoooclaw-share for colleagues' shares and yoooclaw-context-query for personal notifications, recordings or schedules.
 ---
 
 # Organization knowledge base
@@ -57,4 +57,4 @@ Explain `error.message` in the user's language. Report a failed query separately
 | `YOOOCLAW_KNOWLEDGE_BUSY` | Wait 30 seconds and retry at most twice. |
 | `YOOOCLAW_KNOWLEDGE_UNAVAILABLE` | For a timeout, narrow the question and retry once. Otherwise explain the failure. |
 | `YOOOCLAW_KNOWLEDGE_UNSUPPORTED` | Explain that the current service lacks knowledge queries. |
-| `YOOOCLAW_UNAUTHORIZED`, `YOOOCLAW_CREDENTIAL_MISSING`, `YOOOCLAW_KNOWLEDGE_FORBIDDEN` | Explain the account issue and stop. |
+| `YOOOCLAW_UNAUTHORIZED`, `YOOOCLAW_CREDENTIAL_MISSING`, `YOOOCLAW_KNOWLEDGE_FORBIDDEN` | Explain the account issue and stop. Route sign-in troubleshooting to `yoooclaw-tunnel-debug`. |
