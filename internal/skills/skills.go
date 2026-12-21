@@ -251,6 +251,7 @@ type InstallResult struct {
 
 // A retired Skill has an empty replacement. Keep the order of cleanup results stable.
 var deprecatedBundledSkills = []struct{ name, replacement string }{
+	{"yoooclaw-data", "yoooclaw-context-query"},
 	{"yoooclaw-lightrule-create", "yoooclaw-light"},
 	{"yoooclaw-notification-query", "yoooclaw-context-query"},
 	{"yoooclaw-recording-entity-extraction", ""},

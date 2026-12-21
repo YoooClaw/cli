@@ -157,13 +157,13 @@ yoooclaw skills install --agent claude   # Claude Code
 | Skill                           | 说明 |
 | ------------------------------- | ---- |
 | `yoooclaw-media-generate`     | 使用 Python 3 生成图片和最长 30 秒的视频；从 `~/.config/yoooclaw/credentials` 读取 `MODEL_PROXY_API_KEY` |
-| `yoooclaw-context-query`        | 查询最新通知、日程、位置、健康统计、语音输入、录音/转写、已抓取网页、同步图片及跨来源本地上下文的唯一查询 Skill |
+| `yoooclaw-context-query`        | 查询手机上传记录、已保存文件、通知、日程、位置、健康、语音输入、录音、网页和同步图片，支持跨来源查询 |
 | `yoooclaw-context-to-memory` | 从通知、日程、位置、健康与网页提炼有来源的记忆，验证持久写入后确认精确批次 |
 | `yoooclaw-knowledge`            | 通过 `yoooclaw knowledge` 查询本组织知识库并回答问题，按需注明出处 |
 | `yoooclaw-voice-hotwords`       | 查看、添加和删除云端语音识别热词 |
 | `yoooclaw-light`                | 通过独立 CLI 播放一次性灯效并管理「通知 → 灯效」持久规则 |
-| `yoooclaw-todo`                 | 个人待办的查询、创建、修改、完成 / 恢复与删除；泛指日程 / 待办时默认使用，删除前确认 |
-| `yoooclaw-data`                  | 保存文件、文本和二进制数据，并按标签、来源或时间查找已存内容 |
+| `yoooclaw-todo`                 | 管理个人 App 待办，查询指定的待办列表或事项 |
+| `yoooclaw-share`                | 查询和统计企业分享、读取分享文本、下载文件 |
 | `yoooclaw-data-transfer`        | 默认通过 OSS 任务 ID、也可用本地包在两个环境之间迁移数据（通知、录音、网页，可选音频/图片），与 OpenClaw 插件 `ntf transfer` 的包互通 |
 | `yoooclaw-tunnel-debug`         | 排查鉴权、daemon、ingest、Relay WebSocket 与手机同步链路（🟡） |
 
@@ -705,6 +705,7 @@ yc daemon restart
 yc data put ./财报.pdf --title '季度财报' --tag finance
 cat notes.md | yc data put - --name notes.md --mime text/markdown --tag meeting
 yc data put --text '下周切换灰度' --source agent --meta '{"project":"demo"}'
+yc data list --source harness-records --format json
 yc data list --tag finance --type pdf --format json
 yc data show OBJECT_ID
 yc data get OBJECT_ID --out ./copy.pdf
@@ -718,7 +719,7 @@ yc data gc
 
 `put/rm/gc` 要求 daemon 已运行（`yc daemon start`），不会自动启动；读取可离线。`get` 的目标文件必须不存在；`cat` 向终端输出二进制需 `--force`。每次写入新建不可变 UUID 对象，SHA-256 blob 去重。`--idempotency-key` 在同一客户端下对相同字节返回原对象，不同字节返回冲突。`--meta` 接受 JSON 对象或 `@file`；`--max-bytes` 增加客户端上限。
 
-检索支持 `--type/--tag/--source/--client/--from/--to/--query/--limit/--cursor`，重复标签为 AND；时间是包含边界的 RFC3339，纯日期表示 UTC 零点。query 仅匹配标题、文件名、标签、备注及最多 2 KiB UTF-8 预览。分页使用返回的 `nextCursor`，保持过滤条件不变。
+检索支持 `--type/--tag/--source/--client/--from/--to/--query/--limit/--cursor`，重复标签为 AND；时间是包含边界的 RFC3339，纯日期表示 UTC 零点。已绑定工作区时，默认列表合并私有库和 Context 文件，搜索匹配元数据和最多 2 KiB 的预览。指定 `--source harness-records` 时，按标题、附件名或文本消息正文搜索上传记录。分页使用返回的 `nextCursor`，保持过滤条件不变。
 
 默认配置：`data.maxObjectBytes=33554432`（32 MiB，硬上限 64 MiB），`data.maxInlineBytes=524288`（Relay 解码后 512 KiB），`data.quotaBytes=1073741824`（1 GiB），`data.retentionDays=null`（永久保留）。正数 retention 在启动和写入时按创建时间清理。配额按去重后的磁盘 blob 统计；删除对象后需 GC 回收无引用 blob。
 
@@ -727,7 +728,7 @@ HTTP：`POST /data` 上传原始 body，query 传元数据，`Idempotency-Key` �
 网页记录页还支持 `data.capabilities`、`data.upload.begin/chunk/status/commit/abort`。任意文件可以通过 Relay 分块上传和下载，无需新增平台 OSS 上传接口；文字、小文件继续用 `data.write`，已有 OSS 文件继续用 `data.import`。上传会话可断点恢复，只有提交后的 `succeeded + objectId` 表示保存成功。完整请求、权限和恢复约定见[记录与文件传输接口](docs/design/data-records-relay.md)。
 
 
-本机写入标记 `local`，API key/Relay 只能访问自身 label 和共享历史对象。数据位于 `<profile>/data/`，目录 0700、文件 0600，**未静态加密，请勿保存高敏感密钥**。不接入 sync、memory、transfer。`daemon status` 提供用量及 `data` capability，`doctor` 检查目录与索引。详见 [data Skill](skills/yoooclaw-data/SKILL.md)。
+本机写入标记 `local`，API key/Relay 只能访问自身 label 和共享历史对象。私有数据位于 `<profile>/data/`，目录 0700、文件 0600，**未静态加密，请勿保存高敏感密钥**。不接入 sync、memory、transfer。`daemon status` 提供用量及 `data` capability，`doctor` 检查目录与索引。详见 [文件查询说明](skills/yoooclaw-context-query/references/data.md)。
 
 已通过现有 OSS 上传流程上传的大文件，可以异步导入：
 

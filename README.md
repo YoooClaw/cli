@@ -160,13 +160,13 @@ Use `yoooclaw skills targets` to see the installation directories. After upgradi
 | Skill                           | Description |
 | ------------------------------- | ----------- |
 | `yoooclaw-media-generate`     | Generates images and videos up to 30 seconds with Python 3; reads `MODEL_PROXY_API_KEY` from `~/.config/yoooclaw/credentials` |
-| `yoooclaw-context-query`        | The sole query Skill for fresh notifications, calendars, location history, health statistics, voice input, recordings/transcripts, captured web pages, synchronized images, and cross-source local context |
+| `yoooclaw-context-query`        | Queries App uploads, saved files, notifications, schedules, locations, health, voice input, recordings, captured pages and synced images across sources |
 | `yoooclaw-context-to-memory` | Distills notifications, calendars, locations, health snapshots, and web pages into attributed persistent memory; confirms exact batches after verification |
 | `yoooclaw-knowledge`            | Answers questions from your organization's knowledge base, citing sources when useful, through `yoooclaw knowledge` |
 | `yoooclaw-voice-hotwords`       | Lists, adds, and removes cloud speech-recognition hotwords |
 | `yoooclaw-light`                | Plays one-shot light effects and manages persistent “notification → light effect” rules through the standalone CLI |
-| `yoooclaw-todo`                 | Query, create, edit, complete / reopen and delete personal todos; default for generic schedule / todo requests, confirms before deletion |
-| `yoooclaw-data`                 | Stores files, text, and binary data and finds saved items by metadata, tags, source, or time |
+| `yoooclaw-todo`                 | Manages personal App todos and queries the selected list or item |
+| `yoooclaw-share`                | Lists and counts enterprise shares, reads shared text and downloads files |
 | `yoooclaw-data-transfer`        | Migrates data via OSS task IDs or local packages (notifications, recordings, web pages, optional audio/images) between environments; packages interoperate with the OpenClaw plugin `ntf transfer` |
 | `yoooclaw-tunnel-debug`         | Debugs auth, daemon, ingest, Relay WebSocket, and phone-side synchronization failures (🟡) |
 
@@ -641,6 +641,7 @@ Save immutable raw bytes without parsing, execution, rendering, or automatic clo
 yc data put ./report.pdf --title 'Quarterly report' --tag finance
 cat notes.md | yc data put - --name notes.md --mime text/markdown --tag meeting
 yc data put --text 'Release decision' --source agent --meta '{"project":"demo"}'
+yc data list --source harness-records --format json
 yc data list --tag finance --type pdf --format json
 yc data show OBJECT_ID
 yc data get OBJECT_ID --out ./copy.pdf
@@ -654,11 +655,11 @@ yc data gc
 
 `put`, `rm`, and `gc` require an already-running daemon (`yc daemon start`); reads work offline. `get` requires a new output path; `cat` refuses binary terminal output unless `--force`. Each write creates a new UUID object; SHA-256 blobs deduplicate. `--idempotency-key` retries return the same object for the same bytes and conflict for different bytes, scoped to client identity. `--meta` accepts a JSON object or `@file`; `--max-bytes` adds a client-side limit.
 
-List filters: `--type`, repeatable `--tag` (AND), `--source`, `--client`, `--from`, `--to`, `--query`, `--limit` (1–500), `--cursor`. Time bounds are inclusive RFC3339 (date-only means midnight UTC). Query searches metadata and at most 2 KiB UTF-8 preview. Follow `nextCursor` with unchanged filters.
+List filters: `--type`, repeatable `--tag` (AND), `--source`, `--client`, `--from`, `--to`, `--query`, `--limit` (1–500), `--cursor`. Time bounds are inclusive RFC3339 (date-only means midnight UTC). On a bound desktop, the default list combines private saves and Context files. Search matches metadata and up to 2 KiB of preview. With `--source harness-records`, search App records by title, attachment name or text message body. Follow `nextCursor` with unchanged filters.
 
 Configuration defaults: `data.maxObjectBytes=33554432` (32 MiB; hard ceiling 64 MiB), `data.maxInlineBytes=524288` (512 KiB), `data.quotaBytes=1073741824` (1 GiB), `data.retentionDays=null`. Positive retention days expire by creation time at startup and writes. Quota/usage count physical deduplicated blobs, including unreferenced blobs until GC. Direct HTTP accepts raw `POST /data` with metadata query parameters and optional `Idempotency-Key`; list/show/download/delete use `GET /data`, `GET /data/{id}`, `GET|HEAD /data/{id}/content`, `DELETE /data/{id}`. Owner-only `POST /data/gc?dryRun=true` handles cleanup. Relay `data.write` (`POST /gateway/data.write`) accepts metadata plus `contentBase64`; raw `/data` routes remain unavailable over Relay; the bounded record API provides history and content reads. Downloads always use attachment/octet-stream, nosniff, sandbox CSP and no-store.
 
-Gateway/local writes use `clientLabel=local`; API keys/Relay see only their own label plus shared legacy objects. Content is stored under `<profile>/data/` with directory/file permissions 0700/0600, **without encryption: do not store highly sensitive secrets**. Data is excluded from sync, memory, and transfer. `daemon status` reports usage and capability `data`; `doctor` checks directory access and index validity. See [data skill](skills/yoooclaw-data/SKILL.md).
+Gateway/local writes use `clientLabel=local`; API keys/Relay see only their own label plus shared legacy objects. Private saves are stored under `<profile>/data/` with directory/file permissions 0700/0600, **without encryption: do not store highly sensitive secrets**. Data is excluded from sync, memory, and transfer. `daemon status` reports usage and capability `data`; `doctor` checks directory access and index validity. See [file queries](skills/yoooclaw-context-query/references/data.md).
 
 For larger files already uploaded through the existing OSS upload flow, use asynchronous **OSS import**:
 

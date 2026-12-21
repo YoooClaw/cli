@@ -65,7 +65,6 @@ func TestList(t *testing.T) {
 	want := []string{
 		"yoooclaw-context-query",
 		"yoooclaw-context-to-memory",
-		"yoooclaw-data",
 		"yoooclaw-data-transfer",
 		"yoooclaw-knowledge",
 		"yoooclaw-light",
@@ -80,7 +79,7 @@ func TestList(t *testing.T) {
 	}
 }
 
-func TestContextQueryDescriptionRoutesLiveNews(t *testing.T) {
+func TestContextQueryDescriptionScopesPersonalData(t *testing.T) {
 	t.Parallel()
 	bundled, err := List()
 	if err != nil {
@@ -93,6 +92,7 @@ func TestContextQueryDescriptionRoutesLiveNews(t *testing.T) {
 		for _, phrase := range []string{
 			"personal-history or local-sync signal",
 			"Route generic current-news or Internet-search requests to live web",
+			"上传记录", "Context", "saved files",
 		} {
 			if !strings.Contains(skill.Description, phrase) {
 				t.Errorf("context-query description missing %q", phrase)
@@ -103,15 +103,22 @@ func TestContextQueryDescriptionRoutesLiveNews(t *testing.T) {
 	t.Fatal("yoooclaw-context-query not found")
 }
 
-func TestAppUploadSkill(t *testing.T) {
+func TestContextQueryIncludesFileReads(t *testing.T) {
 	t.Parallel()
-	body, err := assets.SkillsFS.ReadFile("skills/yoooclaw-data/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, desc := parseSkillMeta(string(body))
-	if !strings.Contains(desc, "上传记录") || !strings.Contains(desc, "Context") || !strings.Contains(string(body), "yc data list --source harness-records") {
-		t.Fatal("missing App upload routing or offline command")
+	const root = "skills/yoooclaw-context-query/"
+	for file, phrases := range map[string][]string{
+		"SKILL.md":           {"references/data.md"},
+		"references/data.md": {"yc data list --source harness-records", "--cursor", "--tag", "yc data show", "yc data get", "yc data path", "yc data cat", "yc data usage"},
+	} {
+		raw, err := assets.SkillsFS.ReadFile(root + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, phrase := range phrases {
+			if !strings.Contains(string(raw), phrase) {
+				t.Errorf("%s missing %q", file, phrase)
+			}
+		}
 	}
 }
 
@@ -473,6 +480,7 @@ func TestInstallRemovesDeprecatedBundledSkills(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
+		"yoooclaw-data":               "Merged into yoooclaw-context-query",
 		"yoooclaw-notification-query": "Merged into yoooclaw-context-query",
 		"yoooclaw-lightrule-create":   "Merged into yoooclaw-light",
 		"yoooclaw-recordings-process": "This skill is no longer bundled with the CLI",
