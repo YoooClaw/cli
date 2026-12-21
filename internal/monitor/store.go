@@ -77,12 +77,12 @@ func Get(p paths.Paths, name string) (Task, bool) {
 // Create 新建任务。
 func Create(p paths.Paths, in CreateInput) (Task, error) {
 	if in.Name == "" || in.Description == "" || in.Schedule == "" || in.MatchRules == nil {
-		return Task{}, errors.New("name / description / matchRules / schedule 均必填")
+		return Task{}, errors.New("name, description, matchRules and schedule are required")
 	}
 	monitors := List(p)
 	for _, m := range monitors {
 		if m.Name == in.Name {
-			return Task{}, errors.New("监控任务已存在：" + in.Name)
+			return Task{}, errors.New("Monitor job already exists: " + in.Name)
 		}
 	}
 	now := time.Now().UTC().Format(time.RFC3339)

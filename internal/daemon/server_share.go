@@ -66,16 +66,16 @@ func (s *server) handleShare(w http.ResponseWriter, r *http.Request, auth authRe
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
 	d.DisallowUnknownFields()
 	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF {
-		gatewayErr(w, "INVALID_PARAMS", "分享请求格式错误")
+		gatewayErr(w, "INVALID_PARAMS", "Invalid share request format")
 		return
 	}
 	if !shareUUID.MatchString(p.RequestID) {
-		gatewayErr(w, "INVALID_PARAMS", "requestId 必填，格式为 UUID")
+		gatewayErr(w, "INVALID_PARAMS", "requestId is required and must be a UUID")
 		return
 	}
 	to, valid := p.targets()
 	if !valid {
-		gatewayErr(w, "INVALID_PARAMS", "shareScope 仅支持 organization、members、all，仅 members 必须传非空 shareTo")
+		gatewayErr(w, "INVALID_PARAMS", "shareScope must be organization, members or all. Provide a nonempty shareTo only for members")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
@@ -87,18 +87,18 @@ func (s *server) handleShare(w http.ResponseWriter, r *http.Request, auth authRe
 		return
 	}
 	if !validArtifactPath(p.FilePath) {
-		gatewayErr(w, "INVALID_PARAMS", "需要有效的 filePath")
+		gatewayErr(w, "INVALID_PARAMS", "A valid filePath is required")
 		return
 	}
 	if key == "" {
-		gatewayErr(w, "AUTH_REQUIRED", "请先配置企业凭据")
+		gatewayErr(w, "AUTH_REQUIRED", "Configure your organization credentials first")
 		return
 	}
 	// A tenant-specific artifact root must not be shared across unrelated profiles.
 	set := s.snapshotCreds()
 	label := os.Getenv("YOOOCLAW_SHARE_LABEL")
 	if (label != "" && auth.scope() != "" && auth.clientLabel != label) || (label == "" && len(set.Entries) > 1 && auth.scope() != "") {
-		gatewayErr(w, "FILE_ACCESS_DENIED", "当前客户端未绑定产物目录")
+		gatewayErr(w, "FILE_ACCESS_DENIED", "No artifact directory is configured for this client")
 		return
 	}
 	s.acceptArtifact(ctx, w, c, p, to, "/home/admin", os.Getenv("YOOOCLAW_SHARE_ROOT"))
@@ -107,7 +107,7 @@ func (s *server) handleShare(w http.ResponseWriter, r *http.Request, auth authRe
 func (s *server) acceptArtifact(ctx context.Context, w http.ResponseWriter, c shareCloud, p shareParams, to transfercloud.Targets, home, allowed string) {
 	file, size, code := openArtifact(home, allowed, p.FilePath)
 	if code != "" {
-		gatewayErr(w, code, "无法读取指定产物")
+		gatewayErr(w, code, "Cannot read the specified artifact")
 		return
 	}
 	in := transfercloud.ShareRequest{Targets: to, RequestID: p.RequestID, Name: path.Base(p.FilePath), Size: size}
@@ -141,16 +141,16 @@ func shareGatewayError(w http.ResponseWriter, err error) {
 	if !errors.As(err, &code) {
 		code = "SERVICE_UNAVAILABLE"
 	}
-	message := "分享请求未能确认，请检查登录、接收人或分享状态"
+	message := "Could not confirm the share. Check your session, recipients and share status"
 	switch code {
 	case "METHOD_NOT_FOUND":
-		message = "当前服务未提供文件分享任务接口，请联系管理员检查或升级 Pixiu 服务"
+		message = "File share tasks are unavailable. Ask your administrator to check or upgrade Pixiu"
 	case "REQUEST_CONFLICT":
-		message = "requestId 已用于其他分享参数，请核对原分享"
+		message = "This requestId was used with different parameters. Check the original share"
 	case "SHARE_RESULT_UNKNOWN":
-		message = "分享结果未知，请使用原 requestId 确认结果"
+		message = "Share status unknown. Check again with the original requestId"
 	case "SHARE_REJECTED":
-		message = "请检查接收人和分享内容"
+		message = "Check the recipients and shared content"
 	}
 	gatewayErr(w, string(code), message)
 }
@@ -236,7 +236,7 @@ func openArtifactRoot(home, dir string) (*os.Root, error) {
 
 func (s *server) shareRecording(ctx context.Context, w http.ResponseWriter, auth authResult, p shareParams, c shareCloud, to transfercloud.Targets) {
 	if (p.SourceType != recording.SourceMobileApp && p.SourceType != recording.SourceCaptureApp) || !fsutil.IsSafeName(p.RecordingID) {
-		gatewayErr(w, "INVALID_PARAMS", "需要 recordingId，sourceType 仅支持 mobile_app 或 capture_app")
+		gatewayErr(w, "INVALID_PARAMS", "recordingId is required and sourceType must be mobile_app or capture_app")
 		return
 	}
 	store, ok := s.recordingStore(w, p.SourceType, "recordings.share")
@@ -245,24 +245,24 @@ func (s *server) shareRecording(ctx context.Context, w http.ResponseWriter, auth
 	}
 	e, found, err := store.LookupSourceByID(ctx, p.RecordingID)
 	if err != nil {
-		gatewayErr(w, "RECORDING_LIST_UNAVAILABLE", "录音索引不可用")
+		gatewayErr(w, "RECORDING_LIST_UNAVAILABLE", "Recording index unavailable")
 		return
 	}
 	if !found || e.LegacyCaptureDeleted || !clientlabel.Visible(e.ClientLabel, auth.scope()) {
-		gatewayErr(w, "NOT_FOUND", "未找到录音")
+		gatewayErr(w, "NOT_FOUND", "Recording not found")
 		return
 	}
 	if e.SummaryFile == "" {
-		gatewayErr(w, "SUMMARY_NOT_READY", "请先生成总结")
+		gatewayErr(w, "SUMMARY_NOT_READY", "Generate a summary first")
 		return
 	}
 	raw, err := readSummary(filepath.Dir(store.SummariesDir()), e.SummaryFile)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && len(raw) <= 1<<20 && len(strings.TrimSpace(string(raw))) == 0) {
-		gatewayErr(w, "SUMMARY_NOT_READY", "请先生成总结")
+		gatewayErr(w, "SUMMARY_NOT_READY", "Generate a summary first")
 		return
 	}
 	if err != nil || len(raw) > 1<<20 || !utf8.Valid(raw) {
-		gatewayErr(w, "CONTENT_INVALID", "总结不可读或超过 1 MiB")
+		gatewayErr(w, "CONTENT_INVALID", "The summary is unreadable or exceeds 1 MiB")
 		return
 	}
 	title := strings.TrimSpace(e.Title)

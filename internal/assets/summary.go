@@ -41,12 +41,13 @@ type SummaryResponse struct {
 // SummaryStores injects existing stores rather than introducing new writers or
 // HTTP clients. Recordings retain their legacy credential/source visibility.
 type SummaryStores struct {
-	Notifications     *notif.Storage
-	Reminders         *reminders.Storage
-	Recordings        *recording.Storage
-	CaptureRecordings *recording.Storage
-	CaptureVoiceRoot  string
-	RecordingScope    string
+	NotificationLocale string
+	Notifications      *notif.Storage
+	Reminders          *reminders.Storage
+	Recordings         *recording.Storage
+	CaptureRecordings  *recording.Storage
+	CaptureVoiceRoot   string
+	RecordingScope     string
 }
 
 type summaryQuery struct {
@@ -116,7 +117,7 @@ func (s *Service) ReadSummary(ctx context.Context, values url.Values, stores Sum
 			var e *Error
 			switch kind {
 			case "notifications":
-				e = s.summaryNotifications(ctx, q, stores.Notifications, &r)
+				e = s.summaryNotifications(ctx, q, stores.Notifications, stores.NotificationLocale, &r)
 			case "locations", "calendars", "voice-history":
 				e = s.summaryDay(ctx, q, kind, &r)
 			case "reminders":

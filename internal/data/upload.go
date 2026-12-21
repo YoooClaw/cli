@@ -109,6 +109,16 @@ func (s *Uploads) part(id string) (string, error) {
 	return path, nil
 }
 func (s *Uploads) reconcile(j *uploadJournal) error {
+	if !j.Workspace && j.Status.State == "succeeded" && j.Request.Source == RecordSource && s.store.workspaceSource(RecordSource) && s.store.Workspace.Identity != "" {
+		// Preserve the original session ID while checking the target behind
+		// a migrated UUID. A web replacement cannot satisfy the old commit.
+		s.store.mu.Lock()
+		_, _, mapped, e := s.store.legacyGet(j.Status.ObjectID, j.Label, 0, 0)
+		s.store.mu.Unlock()
+		if mapped && e != nil {
+			return Error("IDEMPOTENCY_CONFLICT", "published record changed")
+		}
+	}
 	if j.Workspace && j.Status.State == "succeeded" {
 		o, err := s.store.Resolve(j.Request.IdempotencyKey, j.Label)
 		if err != nil {

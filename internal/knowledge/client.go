@@ -62,10 +62,10 @@ type Document struct {
 func (c Client) Query(ctx context.Context, question string) (Answer, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
-		return Answer{}, errs.New(errs.CodeInvalidArgument, "请提供要查询的问题")
+		return Answer{}, errs.New(errs.CodeInvalidArgument, "Enter a question")
 	}
 	if utf8.RuneCountInString(question) > maxQuestionRunes {
-		return Answer{}, errs.Newf(errs.CodeInvalidArgument, "问题不能超过 %d 字，请精简或拆成几个问题", maxQuestionRunes)
+		return Answer{}, errs.Newf(errs.CodeInvalidArgument, "Limit the question to %d characters or split it into smaller questions", maxQuestionRunes)
 	}
 	body, err := json.Marshal(map[string]string{"question": question})
 	if err != nil {
@@ -103,20 +103,20 @@ func (c Client) Documents(ctx context.Context) ([]Document, error) {
 }
 
 func badResponse() error {
-	return errs.New(codeBadResponse, "知识库服务返回的数据不完整，请检查服务版本")
+	return errs.New(codeBadResponse, "The knowledge service returned an incomplete response. Check the service version")
 }
 
 func (c Client) call(ctx context.Context, method, path string, body []byte, timeout time.Duration, out any) error {
 	key := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c.APIKey), "Bearer "))
 	if key == "" {
-		return errs.New(errs.CodeCredentialMissing, "请先配置企业账号凭据").
-			WithHint("用 yoooclaw auth set-api-key - 配置默认 API Key")
+		return errs.New(errs.CodeCredentialMissing, "Configure your organization credentials first").
+			WithHint("Run yoooclaw auth set-api-key - to configure the default API key")
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, "https://"+c.Host+"/pixiu/agent/v1/knowledge/"+path, bytes.NewReader(body))
 	if err != nil {
-		return errs.New(errs.CodeConfigInvalid, "知识库服务地址无效，请检查 yoooclaw env show")
+		return errs.New(errs.CodeConfigInvalid, "Invalid knowledge service address. Check yoooclaw env show")
 	}
 	req.Header.Set("X-Api-Key-Id", key)
 	if body != nil {
@@ -147,9 +147,9 @@ func (c Client) call(ctx context.Context, method, path string, body []byte, time
 func requestFailure(err error) error {
 	var ne net.Error
 	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout() {
-		return errs.New(codeUnavailable, "知识库查询超时，请缩小问题范围后重试")
+		return errs.New(codeUnavailable, "The knowledge query timed out. Narrow your question and retry")
 	}
-	return errs.New(errs.CodeNetworkError, "连接知识库服务失败，请检查网络后重试")
+	return errs.New(errs.CodeNetworkError, "Could not connect to the knowledge service. Check your network and retry")
 }
 
 // statusFailure 保留服务端给出的原因：未配置模型、繁忙、未加入组织等都由它说明。
@@ -167,23 +167,23 @@ func statusFailure(res *http.Response, key string) error {
 	}
 	switch res.StatusCode {
 	case http.StatusBadRequest:
-		return fail(errs.CodeInvalidArgument, "问题格式无效")
+		return fail(errs.CodeInvalidArgument, "Invalid question format")
 	case http.StatusUnauthorized:
 		reason = ""
-		return fail(errs.CodeUnauthorized, "企业登录已失效，请重新登录")
+		return fail(errs.CodeUnauthorized, "Your organization session expired. Sign in again")
 	case http.StatusForbidden:
-		return fail(codeForbidden, "当前账号无权查询知识库，请检查成员状态")
+		return fail(codeForbidden, "Your account cannot query this knowledge base. Check your membership")
 	case http.StatusNotFound, http.StatusMethodNotAllowed:
 		reason = ""
-		return fail(codeUnsupported, "当前服务版本不支持知识库查询")
+		return fail(codeUnsupported, "This service version does not support knowledge queries")
 	case http.StatusTooManyRequests:
-		return fail(codeBusy, "知识库查询繁忙，请稍后重试")
+		return fail(codeBusy, "The knowledge service is busy. Try again later")
 	case http.StatusServiceUnavailable:
-		return fail(codeUnavailable, "知识库服务暂不可用，请稍后重试")
+		return fail(codeUnavailable, "The knowledge service is temporarily unavailable. Try again later")
 	case http.StatusGatewayTimeout:
 		reason = ""
-		return fail(codeUnavailable, "知识库查询超时，请缩小问题范围后重试")
+		return fail(codeUnavailable, "The knowledge query timed out. Narrow your question and retry")
 	}
 	reason = ""
-	return fail(errs.CodeNetworkError, "知识库服务异常，请稍后重试")
+	return fail(errs.CodeNetworkError, "Knowledge service error. Try again later")
 }

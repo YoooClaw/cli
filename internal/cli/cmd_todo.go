@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/YoooClaw/cli/internal/aitodo"
+	"github.com/YoooClaw/cli/internal/applocale"
 	"github.com/YoooClaw/cli/internal/clictx"
 	"github.com/YoooClaw/cli/internal/creds"
 	"github.com/YoooClaw/cli/internal/errs"
@@ -16,7 +17,7 @@ import (
 var todoFlags = map[string]string{"title": "title", "due-at": "dueAt", "is-full-day": "isFullDay", "is-done": "isDone", "start-time": "startTime", "end-time": "endTime", "keyword": "keyword", "page-no": "pageNo", "page-size": "pageSize"}
 
 func newTodoCmd() *cobra.Command {
-	root := &cobra.Command{Use: "todo", Short: "管理云端待办（无需 daemon）"}
+	root := &cobra.Command{Use: "todo", Short: "Manage cloud todos without the daemon"}
 	for _, action := range []string{"list", "get", "create", "update", "delete"} {
 		cmd := &cobra.Command{Use: action, Short: "AI TODO " + action, RunE: run(todoRun)}
 		if action == "get" || action == "update" {
@@ -173,7 +174,11 @@ func todoRun(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error
 			}
 		}
 	}
-	client := aitodo.Client{APIKey: creds.ResolveAPIKey().Value, Host: cloudHost(ctx)}
+	lang, err := applocale.Read(ctx.Paths.State)
+	if err != nil {
+		return nil, err
+	}
+	client := aitodo.Client{Language: lang, APIKey: creds.ResolveAPIKey().Value, Host: cloudHost(ctx)}
 	data, err := client.Execute(cmd.Context(), cmd.Name(), p, key)
 	if err != nil {
 		data = aitodo.Payload(err)

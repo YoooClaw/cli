@@ -37,6 +37,7 @@ type cursor struct {
 	VoiceDays     []voicePosition   `json:"voiceDays,omitempty"`
 }
 type request struct {
+	locale string
 	cursor
 	limit  int
 	resume bool

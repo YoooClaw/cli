@@ -8,6 +8,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"github.com/YoooClaw/cli/internal/notif"
 )
 
 func sortedKeys(m map[string]int) []string {
@@ -135,7 +137,7 @@ func (s *Service) scanFile(ctx context.Context, r request, p *page, snap snapsho
 				c = next
 				continue
 			}
-			it, ok = project(r.Kind, obj, id, c.FileKey)
+			it, ok = r.projectLine(obj, id, c.FileKey)
 			if !ok {
 				p.badRecord(false)
 				c = next
@@ -198,7 +200,7 @@ func (s *Service) readLegacy(r request, p *page, day dayFile, budget *int) (bool
 			at--
 			continue
 		}
-		it, ok := project(r.Kind, obj, digest(s.profile, r.Kind, day.date, revision, fmt.Sprint(at)), day.date)
+		it, ok := r.projectLine(obj, digest(s.profile, r.Kind, day.date, revision, fmt.Sprint(at)), day.date)
 		if !ok {
 			p.badRecord(false)
 			at--
@@ -215,4 +217,18 @@ func (s *Service) readLegacy(r request, p *page, day dayFile, budget *int) (bool
 		return false, nil
 	}
 	return true, nil
+}
+
+func (r request) projectLine(obj map[string]any, id, date string) (Item, bool) {
+	if r.Kind == "notifications" {
+		return projectNotification(obj, r.locale, id, date)
+	}
+	return project(r.Kind, obj, id, date)
+}
+
+func projectNotification(obj map[string]any, locale, id, date string) (Item, bool) {
+	if locale != "" {
+		obj["appDisplayName"] = notif.LocalizedDisplayName(str(obj, "appName"), str(obj, "appDisplayName"), locale)
+	}
+	return project("notifications", obj, id, date)
 }

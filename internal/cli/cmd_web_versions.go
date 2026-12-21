@@ -22,20 +22,20 @@ const (
 func newSyncedWebPageVersionCmds() []*cobra.Command {
 	versions := &cobra.Command{
 		Use:   "versions <urlHash>",
-		Short: "按收藏时间列出同一网页的全部历史版本 🟢",
+		Short: "List all saved versions of a page by capture time 🟢",
 		Args:  cobra.ExactArgs(1),
 		RunE:  run(webVersions),
 	}
 	diff := &cobra.Command{
 		Use:   "diff <urlHash>",
-		Short: "对比同一网页的两个版本（默认最新版对前一版）🟢",
+		Short: "Compare two versions of a page (defaults to the latest and its predecessor)",
 		Args:  cobra.ExactArgs(1),
 		RunE:  run(webDiff),
 	}
-	diff.Flags().String("from", "", "旧版本号（默认 --to 的前一版）")
-	diff.Flags().String("to", "", "新版本号（默认最新版）")
-	diff.Flags().String("context", strconv.Itoa(defaultWebDiffContext), "每处改动前后保留的上下文行数")
-	diff.Flags().String("max-lines", strconv.Itoa(defaultWebDiffMaxLines), "patch 最多输出的行数，超出标 truncated")
+	diff.Flags().String("from", "", "Older version (defaults to the version before --to)")
+	diff.Flags().String("to", "", "Newer version (defaults to latest)")
+	diff.Flags().String("context", strconv.Itoa(defaultWebDiffContext), "Context lines around each change")
+	diff.Flags().String("max-lines", strconv.Itoa(defaultWebDiffMaxLines), "Maximum patch lines before truncation")
 	return []*cobra.Command{versions, diff}
 }
 
@@ -43,7 +43,7 @@ func newSyncedWebPageVersionCmds() []*cobra.Command {
 func webPageHistory(ctx *clictx.Context, rawHash string) (webpage.Entry, []webpage.VersionFile, *webpage.Chain, error) {
 	entry, ok := findWebPageByHash(webpage.ReadIndex(ctx.Paths.WebPages), rawHash)
 	if !ok {
-		return entry, nil, nil, errs.New(errs.CodeNotFound, "网页不存在："+rawHash)
+		return entry, nil, nil, errs.New(errs.CodeNotFound, "Web page not found: "+rawHash)
 	}
 	chain, ok := webpage.LoadChain(ctx.Paths.WebPages, entry)
 	if !ok {
@@ -125,7 +125,7 @@ func versionFlag(cmd *cobra.Command, name string) (int, error) {
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n <= 0 {
-		return 0, errs.Newf(errs.CodeInvalidArgument, "--%s 必须是正整数版本号", name)
+		return 0, errs.Newf(errs.CodeInvalidArgument, "--%s must be a positive version number", name)
 	}
 	return n, nil
 }
@@ -137,7 +137,7 @@ func nonNegativeIntFlag(cmd *cobra.Command, name string, fallback int) (int, err
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 {
-		return 0, errs.Newf(errs.CodeInvalidArgument, "--%s 必须是非负整数", name)
+		return 0, errs.Newf(errs.CodeInvalidArgument, "--%s must be a nonnegative integer", name)
 	}
 	return n, nil
 }
@@ -154,11 +154,11 @@ func findVersion(files []webpage.VersionFile, version int) (webpage.VersionFile,
 func readVersionBody(ctx *clictx.Context, file webpage.VersionFile) (string, string, error) {
 	path, ok := resolveWebPageFile(ctx.Paths.WebPages, file.RelativePath)
 	if !ok {
-		return "", "", errs.New(errs.CodeStorageUnavailable, "版本文件路径不可用：v"+strconv.Itoa(file.Version))
+		return "", "", errs.New(errs.CodeStorageUnavailable, "Version file unavailable: v"+strconv.Itoa(file.Version))
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", "", errs.New(errs.CodeStorageUnavailable, "读取版本文件失败：v"+strconv.Itoa(file.Version))
+		return "", "", errs.New(errs.CodeStorageUnavailable, "Cannot read version file: v"+strconv.Itoa(file.Version))
 	}
 	return webpage.BodyOf(string(raw)), path, nil
 }
@@ -169,7 +169,7 @@ func webDiff(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error
 		return nil, err
 	}
 	if chain == nil || len(files) < 2 {
-		return nil, errs.New(errs.CodeInvalidArgument, "这个网页只有一个版本，没有可对比的历史："+args[0])
+		return nil, errs.New(errs.CodeInvalidArgument, "Only one saved version; no history to compare: "+args[0])
 	}
 	toVersion, err := versionFlag(cmd, "to")
 	if err != nil {
@@ -193,21 +193,21 @@ func webDiff(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error
 	}
 	to, ok := findVersion(files, toVersion)
 	if !ok {
-		return nil, errs.Newf(errs.CodeNotFound, "版本不存在：v%d", toVersion)
+		return nil, errs.Newf(errs.CodeNotFound, "Version not found: v%d", toVersion)
 	}
 	if fromVersion == 0 {
 		// 默认对比「文件是怎么变成这一版的」：按版本号取前一版，而不是按时间（§4.4）。
 		if to.Prev == nil {
-			return nil, errs.Newf(errs.CodeInvalidArgument, "v%d 是第一个版本，请用 --from 指定对比对象", toVersion)
+			return nil, errs.Newf(errs.CodeInvalidArgument, "v%d is the first version. Specify a comparison version with --from", toVersion)
 		}
 		fromVersion = *to.Prev
 	}
 	from, ok := findVersion(files, fromVersion)
 	if !ok {
-		return nil, errs.Newf(errs.CodeNotFound, "版本不存在：v%d", fromVersion)
+		return nil, errs.Newf(errs.CodeNotFound, "Version not found: v%d", fromVersion)
 	}
 	if from.Version == to.Version {
-		return nil, errs.New(errs.CodeInvalidArgument, "--from 与 --to 是同一个版本")
+		return nil, errs.New(errs.CodeInvalidArgument, "--from and --to refer to the same version")
 	}
 
 	fromBody, fromPath, err := readVersionBody(ctx, from)

@@ -332,8 +332,8 @@ func (c *ShareClient) sendFile(ctx context.Context, in ShareRequest, a Accepted,
 			}
 			return &uploadCompletion{taskID: id, objectKey: key, fileSize: receipt.File.Size}, nil
 		},
-		completeHint:       func(*UploadTask) string { return "分享结果待确认" },
-		invalidFileMessage: "文件不可用", sizeMismatchMessage: "文件大小不一致",
+		completeHint:       func(*UploadTask) string { return "Share confirmation pending" },
+		invalidFileMessage: "File unavailable", sizeMismatchMessage: "File size mismatch",
 	})
 	if errors.Is(err, errShareFinalized) {
 		return nil // Pixiu already owns the final outcome, including the failure reason.

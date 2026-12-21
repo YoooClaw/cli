@@ -18,7 +18,7 @@ import (
 const daemonSingletonName = "daemon.flock"
 
 // errProcessLockHeld 表示单例锁已被其他进程持有。
-var errProcessLockHeld = errors.New("daemon 单例锁已被其他进程持有")
+var errProcessLockHeld = errors.New("Another process holds the daemon singleton lock")
 
 // Lock 是 daemon.lock 的内容。
 type Lock struct {

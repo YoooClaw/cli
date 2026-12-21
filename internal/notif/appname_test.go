@@ -25,7 +25,7 @@ func TestBundledAppNameMap(t *testing.T) {
 		t.Fatalf("bundled app name map has %d entries, want >= 1000", size)
 	}
 	for pkg, want := range map[string]string{
-		"com.tencent.xin":           "微信",
+		"com.tencent.xin":           "WeChat",
 		"com.tencent.mm":            "微信",
 		"com.ss.android.lark":       "飞书",
 		"com.alibaba.android.rimet": "钉钉",
@@ -55,8 +55,8 @@ func TestLookupAppDisplayNameLanguageFallback(t *testing.T) {
 		"com.empty": {}
 	}`)
 
-	if got, ok := LookupAppDisplayName("com.both"); !ok || got != "中文名" {
-		t.Errorf("com.both = %q, %v; want 中文名, true", got, ok)
+	if got, ok := LookupAppDisplayName("com.both"); !ok || got != "English" {
+		t.Errorf("com.both = %q, %v; want English, true", got, ok)
 	}
 	if got, ok := LookupAppDisplayName("com.en.only"); !ok || got != "English Only" {
 		t.Errorf("com.en.only = %q, %v; want English Only, true", got, ok)
@@ -116,8 +116,8 @@ func TestIngestWritesMappedAppDisplayName(t *testing.T) {
 	if got.AppName != "com.tencent.xin" {
 		t.Errorf("AppName = %q, want package name", got.AppName)
 	}
-	if got.AppDisplayName != "微信" {
-		t.Errorf("AppDisplayName = %q, want 微信", got.AppDisplayName)
+	if got.AppDisplayName != "WeChat" {
+		t.Errorf("AppDisplayName = %q, want WeChat", got.AppDisplayName)
 	}
 }
 
@@ -173,5 +173,14 @@ func TestHistoricalAppDisplayNameNotRewrittenOnRead(t *testing.T) {
 	}
 	if items[0].AppDisplayName != "com.tencent.xin" {
 		t.Errorf("historical display name = %q, want unchanged package name", items[0].AppDisplayName)
+	}
+}
+
+func TestDeviceDisplayNameWinsOverDictionary(t *testing.T) {
+	s := newStorage(t)
+	res := s.Ingest([]RawNotification{{ID: "device-name", App: "com.tencent.xin",
+		AppDisplayName: "我的应用", Timestamp: "2026-12-01T12:00:00Z"}}, "phone")
+	if len(res.Inserted) != 1 || res.Inserted[0].AppDisplayName != "我的应用" {
+		t.Fatalf("device display name lost: %+v", res)
 	}
 }

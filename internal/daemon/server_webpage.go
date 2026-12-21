@@ -72,7 +72,7 @@ func (s *server) handleWebPageTracking(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	if !found {
-		writeJSON(w, 404, errBody("WEB_PAGE_NOT_FOUND", "没有收藏过这个网页"))
+		writeJSON(w, 404, errBody("WEB_PAGE_NOT_FOUND", "No saved copy of this page"))
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "urlHash": entry.URLHash, "tracking": entry.Tracking})

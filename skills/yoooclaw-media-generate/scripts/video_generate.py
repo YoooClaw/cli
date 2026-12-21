@@ -16,9 +16,9 @@ def video_seconds(value):
     try:
         seconds = int(value)
     except (ValueError, TypeError):
-        raise argparse.ArgumentTypeError("视频时长必须使用整数秒（例如 2、5、10），不支持小数或其他格式；请用户重新选择 2–30 的整数秒并确认后再生成，不要自动取整。") from None
+        raise argparse.ArgumentTypeError("Video duration must be a whole number of seconds (2–30). Ask the user to choose and confirm a valid duration; do not round.") from None
     if not 2 <= seconds <= 30:
-        raise argparse.ArgumentTypeError("不支持该视频时长，仅支持 2–30 的整数秒；请用户重新选择并确认后再生成。")
+        raise argparse.ArgumentTypeError("Unsupported duration. Ask the user to choose and confirm 2–30 whole seconds.")
     return seconds
 
 def video_input(args):
@@ -26,9 +26,9 @@ def video_input(args):
     first = getattr(args, "first_frame_url", None)
     last = getattr(args, "last_frame_url", None)
     if image and (first or last):
-        raise ApiError("参考图模式与首尾帧模式不能同时使用。")
+        raise ApiError("Reference images and boundary frames are mutually exclusive.")
     if last and not first:
-        raise ApiError("提供尾帧时必须同时提供首帧。")
+        raise ApiError("A last frame requires a first frame.")
     result = {"prompt": args.prompt}
     media = []
     for kind, value in (("reference_image", image), ("first_frame", first), ("last_frame", last)):
@@ -67,7 +67,7 @@ def query(task_id, args, timeout=60):
     result = client.request("GET", "/videos/tasks/" + urllib.parse.quote(task_id, safe=""), timeout=timeout)
     output = result.get("output")
     if not isinstance(output, dict) or not output.get("task_status"):
-        raise ApiError("任务查询响应缺少 output.task_status；保留任务 ID，核实接口契约。")
+        raise ApiError("Task response missing output.task_status. Retain the task ID and verify the response contract.")
     item = task_result(task_id, output, result)
     emit_task(item, args)
     return item["status"]
@@ -75,7 +75,7 @@ def query(task_id, args, timeout=60):
 def wait_seconds(value):
     seconds = int(value)
     if seconds < 0:
-        raise argparse.ArgumentTypeError("等待时间不能为负数；0 表示不轮询。")
+        raise argparse.ArgumentTypeError("Wait must be nonnegative. Use 0 for no polling.")
     return seconds
 
 
@@ -86,7 +86,7 @@ def wait_for_task(task_id, wait, args, initial_status="UNKNOWN"):
         remaining = deadline - time.monotonic()
         if wait > 0 and remaining <= 0:
             emit({"task_id": task_id, "status": status, "wait_expired": True,
-                  "message": "已达到等待上限；保留任务 ID 续查，不要重新提交生成。"})
+                  "message": "Polling window expired. Resume with the task ID instead of submitting another generation."})
             return 0
         try:
             status = query(task_id, args, timeout=min(60, remaining) if wait > 0 else 60)
@@ -115,7 +115,7 @@ def run(args):
     output = result.get("output", {})
     task_id = output.get("task_id") if isinstance(output, dict) else None
     if not task_id:
-        raise ApiError("响应缺少任务 ID；不要重复提交，请核实服务端任务记录。")
+        raise ApiError("Response missing task ID. Verify service records before submitting again.")
     item = task_result(task_id, output, result)
     status = item["status"]
     emit_task(item, args)
@@ -126,24 +126,24 @@ def run(args):
     return wait_for_task(task_id, args.wait, args, status)
 
 def build_parser():
-    parser = argparse.ArgumentParser(description="视频生成与任务查询")
+    parser = argparse.ArgumentParser(description="Generate videos and query existing jobs")
     commands = parser.add_subparsers(dest="command", required=True)
-    est = commands.add_parser("estimate", help="查询预计积分")
-    gen = commands.add_parser("generate", help="提交一次视频生成任务")
+    est = commands.add_parser("estimate", help="Estimate credits")
+    gen = commands.add_parser("generate", help="Submit one video generation job")
     for command in (est, gen):
-        command.add_argument("--seconds", type=video_seconds, required=True, help="视频时长，2–30 的整数秒")
+        command.add_argument("--seconds", type=video_seconds, required=True, help="Duration in whole seconds (2–30)")
         command.add_argument("--resolution", type=str.upper, choices=("480P", "720P", "1080P"), required=True)
     gen.add_argument("--prompt", "-p", required=True)
-    gen.add_argument("--image", "--image-url", dest="image_url", help="参考图片 HTTP(S) URL、Base64 data URL 或本地路径")
-    gen.add_argument("--first-frame", "--first-frame-url", dest="first_frame_url", help="首帧图片 URL、Base64 data URL 或本地路径")
-    gen.add_argument("--last-frame", "--last-frame-url", dest="last_frame_url", help="尾帧图片 URL、Base64 data URL 或本地路径，需同时提供首帧")
+    gen.add_argument("--image", "--image-url", dest="image_url", help="Reference image HTTP(S) URL, Base64 data URL or local path")
+    gen.add_argument("--first-frame", "--first-frame-url", dest="first_frame_url", help="First-frame URL, Base64 data URL or local path")
+    gen.add_argument("--last-frame", "--last-frame-url", dest="last_frame_url", help="Last-frame URL, Base64 data URL or local path (requires first frame)")
     gen.add_argument("--confirmed", action="store_true")
-    query_parser = commands.add_parser("query", help="查询已有任务")
+    query_parser = commands.add_parser("query", help="Query an existing task")
     query_parser.add_argument("task_id")
     for command in (gen, query_parser):
         command.add_argument("--wait", type=wait_seconds, default=DEFAULT_WAIT,
-                             help="最多轮询等待秒数，默认 1200（20 分钟）；0 为仅提交/查询一次")
-        command.add_argument("--save-dir", default="media-results", help="结果保存目录，默认当前工作目录下的 media-results/")
+                             help="Maximum polling seconds (default 1200). Use 0 to submit only or query once")
+        command.add_argument("--save-dir", default="media-results", help="Output directory (default: media-results/ in the working directory)")
     return parser
 
 

@@ -69,17 +69,17 @@ func TestFailures(t *testing.T) {
 		body, code, m string
 	}{
 		{400, `{"error":"问题不超过 500 字"}`, errs.CodeInvalidArgument, "500"},
-		{401, `{"error":"bad cli-key"}`, errs.CodeUnauthorized, "重新登录"},
+		{401, `{"error":"bad cli-key"}`, errs.CodeUnauthorized, "Sign in again"},
 		{403, `{"error":"当前账号未加入任何组织"}`, codeForbidden, "未加入"},
-		{404, "404 page not found", codeUnsupported, "不支持"},
+		{404, "404 page not found", codeUnsupported, "does not support"},
 		{429, `{"error":"知识库查询繁忙，请稍后重试"}`, codeBusy, "繁忙"},
 		{503, `{"error":"未配置知识库模型"}`, codeUnavailable, "未配置"},
 		{503, `{"error":"cli-key"}`, codeUnavailable, "[redacted]"},
-		{504, "<html>", codeUnavailable, "超时"},
-		{302, "", errs.CodeNetworkError, "异常"},
-		{200, "<html>", codeBadResponse, "不完整"},
-		{200, `{"answer":"x"}`, codeBadResponse, "不完整"},
-		{200, `{"found":true,"answer":"x","citations":[]}`, codeBadResponse, "不完整"},
+		{504, "<html>", codeUnavailable, "timed out"},
+		{302, "", errs.CodeNetworkError, "service error"},
+		{200, "<html>", codeBadResponse, "incomplete response"},
+		{200, `{"answer":"x"}`, codeBadResponse, "incomplete response"},
+		{200, `{"found":true,"answer":"x","citations":[]}`, codeBadResponse, "incomplete response"},
 	} {
 		c := client(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.status); io.WriteString(w, tc.body) })
 		_, err := c.Query(t.Context(), "q")

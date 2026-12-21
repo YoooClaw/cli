@@ -53,15 +53,15 @@ func (c *Client) ValidateProgress(o ProgressOptions) error {
 	u, err := url.Parse(o.BaseURL)
 	api, _ := url.Parse(c.baseURL)
 	if !transferIDRE.MatchString(o.TransferID) || err != nil || u.Scheme != "https" || u.Host != api.Host || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path == "" {
-		return failure("PROGRESS_CONFIG_INVALID", "下载进度需要有效 transferId 及同 API 主机的 HTTPS 履约接口前缀")
+		return failure("PROGRESS_CONFIG_INVALID", "Download progress requires a valid transferId and an HTTPS fulfillment prefix on the API host")
 	}
 	if o.Interval != 0 && (o.Interval < 15*time.Second || o.Interval > 24*time.Hour) {
-		return failure("PROGRESS_CONFIG_INVALID", "进度上报间隔须为 15 秒至 24 小时")
+		return failure("PROGRESS_CONFIG_INVALID", "Progress interval must be between 15 seconds and 24 hours")
 	}
 	return c.CheckAuth()
 }
 
-var errProgress = errors.New("下载进度未确认送达履约服务；不代表数据导入失败")
+var errProgress = errors.New("Fulfillment service has not acknowledged download progress. Check import status separately")
 
 type progressError struct{ permanent bool }
 
@@ -119,7 +119,7 @@ func (c *Client) DownloadWithProgress(ctx context.Context, id, path string, o Pr
 		return err, nil
 	}
 	if !ValidTaskID(id) {
-		return failure("INVALID_TASK", "迁移 taskId 无效"), nil
+		return failure("INVALID_TASK", "Invalid migration taskId"), nil
 	}
 	interval := o.Interval
 	if interval == 0 {

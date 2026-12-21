@@ -89,6 +89,17 @@ func publicDataObject(o data.Object) map[string]json.RawMessage {
 	return m
 }
 
+// Wuying images use either the original agent directory or a versioned
+// runner behind a stable executable symlink. An empty runner directory
+// left behind by an uninstall is not sufficient to enable migration.
+func wuyingRecordHost(root string) bool {
+	if info, err := os.Stat(filepath.Join(root, "opt/ac-linux-agent")); err == nil && info.IsDir() {
+		return true
+	}
+	info, err := os.Stat(filepath.Join(root, "opt/wuying-agent-runner/bin/wuying-agent-runner"))
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
+}
+
 // Context belongs to the workspace owner, not every key that can reach the
 // daemon. Leave secondary clients, profiles and generic data on their private store.
 func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
@@ -99,13 +110,8 @@ func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
 		if !*enabled {
 			return
 		}
-	} else {
-		if runtime.GOOS != "linux" {
-			return
-		}
-		if info, err := os.Stat("/opt/ac-linux-agent"); err != nil || !info.IsDir() {
-			return
-		}
+	} else if runtime.GOOS != "linux" || !wuyingRecordHost("/") {
+		return
 	}
 	if a.scope() != "" {
 		set := s.snapshotCreds()
@@ -115,7 +121,10 @@ func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
 	}
 	home, err := os.UserHomeDir()
 	if err == nil && filepath.IsAbs(home) {
-		store.Workspace = &data.Workspace{Dir: filepath.Join(home, "Context"), Label: a.clientLabel, Cache: &s.recordCache}
+		store.Workspace = &data.Workspace{Dir: filepath.Join(home, "Context"), Label: a.clientLabel, Cache: s.recordCache}
+		if s.wakeRecordMigration != nil && a.scope() != "" {
+			store.Workspace.Identity = s.dataImportIdentity(a.clientLabel)
+		}
 	}
 }
 

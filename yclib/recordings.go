@@ -49,5 +49,5 @@ func (r *RecordingsClient) Get(ctx context.Context, id string) (RecordingEntry, 
 			return rec, nil
 		}
 	}
-	return RecordingEntry{}, newNotFound("录音不存在：" + id)
+	return RecordingEntry{}, newNotFound("Recording not found: " + id)
 }

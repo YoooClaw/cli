@@ -24,16 +24,16 @@ import (
 // ── light ──
 
 func newLightCmd() *cobra.Command {
-	c := &cobra.Command{Use: "light", Short: "灯效硬件控制（云端下发）"}
+	c := &cobra.Command{Use: "light", Short: "Control hardware lighting through the cloud"}
 
-	send := &cobra.Command{Use: "send", Short: "发送灯效指令到硬件（--segments / --preset / --rule 三选一）", Args: cobra.NoArgs, RunE: run(lightSend)}
-	send.Flags().String("segments", "", "灯效参数 JSON（原始段）")
-	send.Flags().String("preset", "", "内置预设 id（如 red-steady / red-strobe-3）")
-	send.Flags().String("rule", "", "已保存的 lightrule 名")
-	send.Flags().String("title", "", "推送标题（可选；未传时根据 reason 或灯效生成）")
-	send.Flags().String("reason", "", "亮灯原因/通知正文（可选）")
-	send.Flags().Bool("repeat", false, "无限循环播放（覆盖来源默认值）")
-	send.Flags().String("repeat-times", "", "整条组合重复次数（0=无限，覆盖来源默认值）")
+	send := &cobra.Command{Use: "send", Short: "Send a lighting command using --segments, --preset, or --rule", Args: cobra.NoArgs, RunE: run(lightSend)}
+	send.Flags().String("segments", "", "Lighting segments as JSON")
+	send.Flags().String("preset", "", "Built-in preset ID, such as red-steady or red-strobe-3")
+	send.Flags().String("rule", "", "Saved lighting rule name")
+	send.Flags().String("title", "", "Notification title (defaults to the reason or effect)")
+	send.Flags().String("reason", "", "Reason or notification body (optional)")
+	send.Flags().Bool("repeat", false, "Loop indefinitely, overriding the source default")
+	send.Flags().String("repeat-times", "", "Sequence repetitions (0 loops indefinitely; overrides source default)")
 
 	// （内部）hermes 插件桥的 gateway 入口：stdin 读参数 JSON，输出
 	// {"status":<http 状态码>,"body":<daemon HTTP 同构响应体>} envelope。
@@ -46,7 +46,7 @@ func newLightCmd() *cobra.Command {
 func lightSend(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	segments, preset, rule := flagStr(cmd, "segments"), flagStr(cmd, "preset"), flagStr(cmd, "rule")
 	if segments == "" && preset == "" && rule == "" && flagStr(cmd, "title") == "" && flagStr(cmd, "reason") == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "需要 --segments / --preset / --rule，或 --title / --reason 仅显示文字")
+		return nil, errs.New(errs.CodeInvalidArgument, "Provide --segments, --preset, or --rule, or use --title / --reason for text only")
 	}
 	body := map[string]any{}
 	if segments != "" {
@@ -82,7 +82,7 @@ func lightSend(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error)
 	if rt := flagStr(cmd, "repeat-times"); rt != "" {
 		n, err := strconv.ParseFloat(rt, 64)
 		if err != nil {
-			return nil, errs.New(errs.CodeInvalidArgument, "--repeat-times 必须是数字")
+			return nil, errs.New(errs.CodeInvalidArgument, "--repeat-times must be numeric")
 		}
 		body["repeat_times"] = n
 	}
@@ -117,7 +117,7 @@ func lightGateway(ctx *clictx.Context, _ *cobra.Command, args []string) (any, er
 	body := map[string]any{}
 	if raw != "" {
 		if json.Unmarshal([]byte(raw), &body) != nil {
-			return nil, errs.New(errs.CodeInvalidArgument, "stdin 参数不是合法 JSON 对象")
+			return nil, errs.New(errs.CodeInvalidArgument, "stdin must contain a JSON object")
 		}
 	}
 	method := args[0]
@@ -158,28 +158,28 @@ func (noopLightLogger) Warn(string) {}
 // ── lightrule（云端 Notification Intelligence Service）──
 
 func newLightruleCmd() *cobra.Command {
-	c := &cobra.Command{Use: "lightrule", Short: "灯效规则管理（云端）"}
+	c := &cobra.Command{Use: "lightrule", Short: "Manage cloud lighting rules"}
 
-	list := &cobra.Command{Use: "list", Short: "列出云端所有规则及状态", Args: cobra.NoArgs, RunE: run(lightruleList)}
-	show := &cobra.Command{Use: "show <id>", Short: "查看单条规则详情", Args: cobra.ExactArgs(1), RunE: run(lightruleShow)}
+	list := &cobra.Command{Use: "list", Short: "List cloud rules and status", Args: cobra.NoArgs, RunE: run(lightruleList)}
+	show := &cobra.Command{Use: "show <id>", Short: "Show rule details", Args: cobra.ExactArgs(1), RunE: run(lightruleShow)}
 
-	create := &cobra.Command{Use: "create", Short: "创建规则（--intent 自然语言，云端 Agent 编译）", Args: cobra.NoArgs, RunE: run(lightruleCreate)}
-	create.Flags().String("intent", "", "自然语言规则，例如“老板发微信时红灯快闪”")
-	update := &cobra.Command{Use: "update <id>", Short: "更新规则（--intent 重编译，或 --title/--description/--segments/--repeat-times 局部更新）", Args: cobra.ExactArgs(1), RunE: run(lightruleUpdate)}
-	update.Flags().String("intent", "", "新的自然语言规则，传入后由云端 Agent 重编译（不能与其他字段混用）")
-	update.Flags().String("title", "", "新的展示名/短标题")
-	update.Flags().String("description", "", "新的触发条件描述")
-	update.Flags().String("segments", "", "新的灯效段序列 JSON")
-	update.Flags().Bool("repeat", false, "无限循环播放")
-	update.Flags().String("repeat-times", "", "重复次数（0=无限，1=一轮）")
+	create := &cobra.Command{Use: "create", Short: "Create a rule from a natural-language --intent using the cloud agent", Args: cobra.NoArgs, RunE: run(lightruleCreate)}
+	create.Flags().String("intent", "", "Natural-language rule, such as “Flash red when my manager messages me on WeChat”")
+	update := &cobra.Command{Use: "update <id>", Short: "Update using --intent or specific --title/--description/--segments/--repeat-times fields", Args: cobra.ExactArgs(1), RunE: run(lightruleUpdate)}
+	update.Flags().String("intent", "", "New natural-language rule. Cannot be combined with individual fields")
+	update.Flags().String("title", "", "New display name or short title")
+	update.Flags().String("description", "", "New trigger description")
+	update.Flags().String("segments", "", "New lighting segment sequence as JSON")
+	update.Flags().Bool("repeat", false, "Loop indefinitely")
+	update.Flags().String("repeat-times", "", "Repeat count (0 loops indefinitely, 1 plays once)")
 
-	del := &cobra.Command{Use: "delete <id>", Short: "删除规则（--yes）", Args: cobra.ExactArgs(1), RunE: run(lightruleDelete)}
-	del.Flags().Bool("yes", false, "跳过确认")
-	enable := &cobra.Command{Use: "enable <id>", Short: "启用单条规则", Args: cobra.ExactArgs(1), RunE: run(lightruleEnable)}
-	disable := &cobra.Command{Use: "disable <id>", Short: "停用单条规则", Args: cobra.ExactArgs(1), RunE: run(lightruleDisable)}
+	del := &cobra.Command{Use: "delete <id>", Short: "Delete a rule (--yes)", Args: cobra.ExactArgs(1), RunE: run(lightruleDelete)}
+	del.Flags().Bool("yes", false, "Skip confirmation")
+	enable := &cobra.Command{Use: "enable <id>", Short: "Enable one rule", Args: cobra.ExactArgs(1), RunE: run(lightruleEnable)}
+	disable := &cobra.Command{Use: "disable <id>", Short: "Disable one rule", Args: cobra.ExactArgs(1), RunE: run(lightruleDisable)}
 
-	on := &cobra.Command{Use: "+on", Short: "启用所有规则", Args: cobra.NoArgs, RunE: run(lightruleOn)}
-	off := &cobra.Command{Use: "+off", Short: "停用所有规则（保留定义）", Args: cobra.NoArgs, RunE: run(lightruleOff)}
+	on := &cobra.Command{Use: "+on", Short: "Enable all rules", Args: cobra.NoArgs, RunE: run(lightruleOn)}
+	off := &cobra.Command{Use: "+off", Short: "Disable all rules and retain definitions", Args: cobra.NoArgs, RunE: run(lightruleOff)}
 
 	c.AddCommand(list, show, create, update, del, enable, disable, on, off)
 	return c
@@ -208,7 +208,7 @@ func lightruleFind(ctx *clictx.Context, id string) (map[string]any, error) {
 			return rule, nil
 		}
 	}
-	return nil, errs.New(errs.CodeNotFound, "灯效规则不存在："+id)
+	return nil, errs.New(errs.CodeNotFound, "Lighting rule not found: "+id)
 }
 
 func lightruleList(ctx *clictx.Context, _ *cobra.Command, _ []string) (any, error) {
@@ -230,7 +230,7 @@ func lightruleShow(ctx *clictx.Context, _ *cobra.Command, args []string) (any, e
 func lightruleCreate(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	intent := flagStr(cmd, "intent")
 	if intent == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "需要 --intent（自然语言规则，云端 Agent 编译）")
+		return nil, errs.New(errs.CodeInvalidArgument, "Provide a natural-language rule with --intent")
 	}
 	result, err := lightruleClient(ctx).Create(intent)
 	if err != nil {
@@ -267,7 +267,7 @@ func buildRulePatch(cmd *cobra.Command) (map[string]any, error) {
 		if rt := flagStr(cmd, "repeat-times"); rt != "" {
 			n, err := strconv.ParseFloat(rt, 64)
 			if err != nil {
-				return nil, errs.New(errs.CodeInvalidArgument, "--repeat-times 必须是数字")
+				return nil, errs.New(errs.CodeInvalidArgument, "--repeat-times must be numeric")
 			}
 			repeatTimes = n
 		}
@@ -286,12 +286,12 @@ func buildRulePatch(cmd *cobra.Command) (map[string]any, error) {
 	}
 	if intent := flagStr(cmd, "intent"); intent != "" {
 		if len(patch) > 0 {
-			return nil, errs.New(errs.CodeInvalidArgument, "--intent 不能与 --title/--description/--segments/--repeat-times 混用")
+			return nil, errs.New(errs.CodeInvalidArgument, "--intent conflicts with --title/--description/--segments/--repeat-times")
 		}
 		patch["ruleText"] = intent
 	}
 	if len(patch) == 0 {
-		return nil, errs.New(errs.CodeInvalidArgument, "至少提供一个更新字段")
+		return nil, errs.New(errs.CodeInvalidArgument, "Provide at least one field to update")
 	}
 	return patch, nil
 }
@@ -311,12 +311,12 @@ func lightruleUpdate(ctx *clictx.Context, cmd *cobra.Command, args []string) (an
 
 func lightruleDelete(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	if !flagBool(cmd, "yes") {
-		ok, err := prompt.Confirm("确认删除规则 `"+args[0]+"`？", false)
+		ok, err := prompt.Confirm("Delete rule `"+args[0]+"`？", false)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, errs.New(errs.CodeConfirmationRequired, "已取消")
+			return nil, errs.New(errs.CodeConfirmationRequired, "Cancelled")
 		}
 	}
 	result, err := lightruleClient(ctx).Delete(args[0])

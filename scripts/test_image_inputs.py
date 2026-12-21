@@ -65,8 +65,8 @@ class ImageInputsTests(unittest.TestCase):
                     self.invoke(extra, 'estimate')
                 self.assertEqual(caught.exception.code, 2)
                 self.assertIn('--count', output.getvalue())
-                self.assertIn('总张数', output.getvalue())
-                self.assertIn('不是提交次数', output.getvalue())
+                self.assertIn('total number of images', output.getvalue())
+                self.assertIn('single generation request', output.getvalue())
                 request.assert_not_called()
         for extra in (['--count', '0'], ['--count', '2.5'], ['--cou', '2']):
             with patch.object(image.client, 'request') as request, contextlib.redirect_stderr(io.StringIO()):

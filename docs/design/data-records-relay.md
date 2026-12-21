@@ -8,25 +8,30 @@ models, execute attachments, or create a chat conversation.
 ## Wuying Context preview
 
 The gateway keeps `data-records/1`. On the default profile of a Linux desktop
-with `/opt/ac-linux-agent`, `source: "harness-records"` switches inline writes,
+with `/opt/ac-linux-agent` or the executable `/opt/wuying-agent-runner/bin/wuying-agent-runner`,
+`source: "harness-records"` switches inline writes,
 new chunked uploads and filtered lists to the desktop user's `~/Context`.
 For remote access the authenticated label must match the sole configured API
 key. Other profiles, multi-key remote requests, generic data and OSS imports
 keep their private storage. The profile setting `data.contextRecords` overrides
 host detection only. Use `false` to disable or `true` to test in an isolated home.
 
-The preview does not migrate, delete or merge legacy records. Existing private
-record IDs remain readable with the same authorization. Send the source filter
-on every Context list request. The differences from the private store below are:
+On Linux the daemon [migrates eligible private APP records](data-records-context-migration.md)
+in the background. Send the source filter on every Context list request.
+During migration the list includes authorized private records that have yet
+to move. A failed item does not block the rest. Previously issued UUIDs
+continue to work for unchanged migrated files under the original authorization.
+The daemon resumes unfinished work after a restart and skips completed batches.
 
-- Only direct, visible regular files are records. A missing directory lists as
-  empty. The first write creates it. Text uses local `YYYY-MM-DD-HHMMSS.md`
+- Only direct, visible regular files are workspace records. A missing directory
+  contributes no workspace items. The first write creates it. Text uses local `YYYY-MM-DD-HHMMSS.md`
   based on `capturedAt` or the current time. Attachments keep a sanitized name.
   Name collisions add ` (1)`, ` (2)` and so on. Only complete files are published.
 - The object ID is the first 16 lowercase hex digits of SHA-256 over the UTF-8
   filename, as in Thread. A rename changes the ID. A replacement can keep the
   ID while changing the hash. Refresh the list if a download changes.
-- Lists use file modification time and ID in descending order. Search runs
+- Lists use file modification time and ID in descending order. Unchanged
+  migrated records retain their original time and UUID for cursor ordering. Search runs
   before pagination. Titles and text bodies are searchable for text records.
   Attachments match only their title or filename. Downloads return at most
   256 KiB per request. Clients verify the final digest.

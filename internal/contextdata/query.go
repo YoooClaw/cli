@@ -73,16 +73,16 @@ func Query(p paths.Paths, source, mode, id string, o Options, now time.Time) (ma
 		}
 	}
 	scope := "all_synced"
-	desc := "全部已同步数据；不代表设备完整历史"
+	desc := "All synced data; device history may be incomplete"
 	if o.Window > 0 {
 		scope = "rolling_window"
-		desc = "与指定滚动时间范围重叠的已同步日程"
+		desc = "Synced events overlapping the rolling window"
 	} else if o.Date != "" || o.From != "" || o.To != "" {
 		scope = "date_range"
-		desc = "显式日期范围内的已同步数据"
+		desc = "Synced data within the specified date range"
 	} else if source == "calendars" && !o.All && mode == "list" {
 		scope = "upcoming"
-		desc = "默认仅返回开始时间晚于查询时刻的已同步日程"
+		desc = "Synced events starting after the query time"
 	}
 	items := []Item{}
 	for _, v := range d.Items {

@@ -148,7 +148,7 @@ func listIndexFiles(ctx context.Context, voiceRoot string, query Query) ([]index
 		return []indexFile{}, nil
 	}
 	if err != nil {
-		return nil, storageError(historyPath, "无法列出 YoooClaw Capture 会议录音索引", err)
+		return nil, storageError(historyPath, "Cannot list YoooClaw Capture meeting recording indexes", err)
 	}
 
 	var minDate, maxDate string
@@ -189,15 +189,15 @@ func readIndexFileBudget(ctx context.Context, path string, remaining *int64, bou
 		return nil, nil
 	}
 	if err != nil {
-		return nil, storageError(path, "无法打开 YoooClaw Capture 会议录音索引", err)
+		return nil, storageError(path, "Cannot open YoooClaw Capture meeting recording index", err)
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, storageError(path, "无法读取 YoooClaw Capture 会议录音索引信息", err)
+		return nil, storageError(path, "Cannot stat YoooClaw Capture meeting recording index", err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, storageError(path, "YoooClaw Capture 会议录音索引不是普通文件", nil)
+		return nil, storageError(path, "YoooClaw Capture meeting recording index is not a regular file", nil)
 	}
 	if bounded {
 		if info.Size() > *remaining {
@@ -207,7 +207,7 @@ func readIndexFileBudget(ctx context.Context, path string, remaining *int64, bou
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, info.Size()))
 	if err != nil {
-		return nil, storageError(path, "无法读取 YoooClaw Capture 会议录音索引", err)
+		return nil, storageError(path, "Cannot read YoooClaw Capture meeting recording index", err)
 	}
 	if len(raw) == 0 {
 		return []sourceItem{}, nil

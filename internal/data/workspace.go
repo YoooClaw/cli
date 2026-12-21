@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -26,15 +27,21 @@ var (
 // Workspace is bound to a single authorized gateway request. Only records use
 // this directory. Generic objects, uploads in progress and receipts stay private.
 type Workspace struct {
-	Dir   string
-	Label string
-	Cache *RecordCache
+	// Nonempty only for a bound desktop with automatic legacy migration.
+	Identity string
+	Dir      string
+	Label    string
+	Cache    *RecordCache
 }
 
 type RecordCache struct {
-	mu      sync.Mutex
-	entries map[string]fileDigest
+	migrated atomic.Bool
+	mu       sync.Mutex
+	entries  map[string]fileDigest
 }
+
+func (c *RecordCache) MigrationComplete() bool { return c.migrated.Load() }
+func (c *RecordCache) LegacyCommitted()        { c.migrated.Store(false) }
 
 type fileDigest struct {
 	info    os.FileInfo
@@ -204,12 +211,8 @@ func workspaceNames(r *os.Root) ([]string, error) {
 	return dir.Readdirnames(-1)
 }
 
-func (s *Store) records(r *os.Root) ([]Object, error) {
+func (s *Store) records(r *os.Root, x recordIndex, aliases map[string]string) ([]Object, error) {
 	names, err := workspaceNames(r)
-	if err != nil {
-		return nil, err
-	}
-	x, err := s.workspaceIndex()
 	if err != nil {
 		return nil, err
 	}
@@ -219,16 +222,15 @@ func (s *Store) records(r *os.Root) ([]Object, error) {
 			continue
 		}
 		info, err := r.Lstat(name)
-		if os.IsNotExist(err) {
+		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		if err != nil {
-			return nil, err
+		id := workspaceID(name)
+		original := x.original(s.Workspace, id, info, aliases)
+		if original.ID == "" {
+			delete(aliases, id)
 		}
-		if !info.Mode().IsRegular() {
-			continue
-		}
-		items = append(items, s.Workspace.describe(name, info, x.Files[workspaceID(name)]))
+		items = append(items, s.Workspace.describe(name, info, original))
 	}
 	return items, nil
 }
@@ -249,6 +251,9 @@ func (w *Workspace) hydrate(r *os.Root, o *Object, force bool) error {
 }
 
 func (s *Store) workspaceGet(id string, offset int64, limit int) (Object, []byte, error) {
+	return s.workspaceRead(id, offset, limit, nil)
+}
+func (s *Store) workspaceRead(id string, offset int64, limit int, alias *legacyRecord) (Object, []byte, error) {
 	var o Object
 	w := s.Workspace
 	missing := Error("NOT_FOUND", "record not found")
@@ -266,6 +271,9 @@ func (s *Store) workspaceGet(id string, offset int64, limit int) (Object, []byte
 		return o, nil, missing
 	}
 	defer f.Close()
+	if alias != nil && (migrationFileID(info) != alias.Target || !info.ModTime().Equal(alias.CreatedAt)) {
+		return o, nil, missing
+	}
 	if offset > info.Size() {
 		return o, nil, Error("INVALID_PARAMS", "offset exceeds object size")
 	}
@@ -273,12 +281,19 @@ func (s *Store) workspaceGet(id string, offset int64, limit int) (Object, []byte
 	if err != nil {
 		return o, nil, err
 	}
+	if alias != nil && d.sha != alias.SHA256 {
+		return o, nil, missing
+	}
 	if limit == 0 {
 		x, err := s.workspaceIndex()
 		if err != nil {
 			return o, nil, err
 		}
-		o = w.describe(name, info, x.Files[id])
+		original := x.original(w, id, info, x.aliases())
+		if original.SHA256 != d.sha {
+			original = Object{}
+		}
+		o = w.describe(name, info, original)
 	} else {
 		o.ID, o.SizeBytes = id, info.Size()
 	}

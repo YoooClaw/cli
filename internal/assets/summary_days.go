@@ -13,7 +13,7 @@ import (
 	"github.com/YoooClaw/cli/internal/notif"
 )
 
-func (s *Service) summaryNotifications(ctx context.Context, q summaryQuery, store *notif.Storage, r *SummaryResult) *Error {
+func (s *Service) summaryNotifications(ctx context.Context, q summaryQuery, store *notif.Storage, locale string, r *SummaryResult) *Error {
 	if store == nil {
 		return readFailed()
 	}
@@ -43,7 +43,7 @@ func (s *Service) summaryNotifications(ctx context.Context, q summaryQuery, stor
 		if !ok {
 			return readFailed()
 		}
-		it, ok := project("notifications", obj, digest(s.profile, "summary", "notifications", q.date, string(raw)), q.date)
+		it, ok := projectNotification(obj, locale, digest(s.profile, "summary", "notifications", q.date, string(raw)), q.date)
 		if !ok {
 			return readFailed()
 		}

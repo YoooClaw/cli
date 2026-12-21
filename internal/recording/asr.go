@@ -84,11 +84,11 @@ func ValidateAsrConfig(cfg *AsrConfig) string {
 	case "api":
 		return ""
 	case "local":
-		return `本地 Whisper 模式已停用，请改用 asr.mode = "api"`
+		return `Local Whisper mode is disabled. Use asr.mode = "api"`
 	case "yoooclaw":
-		return "YoooClaw ASR 尚未实现（P2）"
+		return "YoooClaw ASR is not implemented (P2)"
 	default:
-		return "未知的 ASR mode: " + cfg.Mode
+		return "Unknown ASR mode: " + cfg.Mode
 	}
 }
 
@@ -150,7 +150,7 @@ func InitializeAsr(cfg *AsrConfig) AsrInitResult {
 		return AsrInitResult{
 			OK: false, Mode: "api", Provider: "model-proxy", Endpoint: endpoint,
 			Language: firstNonEmpty(cfg.APIValue().Language, "auto"), KeyConfigured: false,
-			Error: "API Key 未设置，请在本次 asr.api.apiKey 中传入，或先写入 credentials.json / 执行 yc auth set-api-key <apiKey>",
+			Error: "API key missing. Supply asr.api.apiKey, configure credentials.json or run yc auth set-api-key <apiKey>",
 		}
 	}
 	return AsrInitResult{
@@ -170,18 +170,18 @@ func (c *AsrConfig) APIValue() AsrAPIConfig {
 // TranscribeAudio 执行 ASR 转写。
 func TranscribeAudio(audioFilePath string, cfg AsrConfig, logger Logger, audioOssURL string, audioDurationMS float64) TranscriptionResult {
 	if _, err := os.Stat(audioFilePath); err != nil {
-		return TranscriptionResult{OK: false, Error: "音频文件不存在: " + audioFilePath}
+		return TranscriptionResult{OK: false, Error: "Audio file not found: " + audioFilePath}
 	}
-	logger.Info("[asr] 开始转写: mode=" + cfg.Mode + ", file=" + audioFilePath)
+	logger.Info("[asr] starting transcription: mode=" + cfg.Mode + ", file=" + audioFilePath)
 	switch cfg.Mode {
 	case "api":
 		return transcribeWithModelProxy(audioOssURL, audioDurationMS, cfg.API, logger)
 	case "local":
-		return TranscriptionResult{OK: false, Error: `本地 Whisper 模式已停用，请改用 asr.mode = "api"`}
+		return TranscriptionResult{OK: false, Error: `Local Whisper mode is disabled. Use asr.mode = "api"`}
 	case "yoooclaw":
-		return TranscriptionResult{OK: false, Error: "YoooClaw ASR 尚未实现（P2）"}
+		return TranscriptionResult{OK: false, Error: "YoooClaw ASR is not implemented (P2)"}
 	default:
-		return TranscriptionResult{OK: false, Error: "未知的 ASR mode: " + cfg.Mode}
+		return TranscriptionResult{OK: false, Error: "Unknown ASR mode: " + cfg.Mode}
 	}
 }
 
@@ -226,14 +226,14 @@ func RunTranscriptionWorkflow(storage *Storage, entry Entry, cfg AsrConfig, logg
 	if err := fsutil.WriteAtomic(filepath.Join(storage.TranscriptDataDir(), transcriptDataFilename), append(docBytes, '\n'), fsutil.ConfigFileMode); err != nil {
 		return WorkflowResult{OK: false, Error: err.Error()}
 	}
-	logger.Info("[asr] 转写 JSON 已写入: " + filepath.Join(storage.TranscriptDataDir(), transcriptDataFilename))
+	logger.Info("[asr] wrote transcription JSON: " + filepath.Join(storage.TranscriptDataDir(), transcriptDataFilename))
 
 	markdown := BuildTranscriptMarkdown(result, entry.Metadata.Markers, entry.Metadata.Name, entry.Metadata.DurationSec, entry.Metadata.CreatedAt)
 	transcriptFilename := TranscriptFilename(entry.ID, title, entry.Metadata.CreatedAt)
 	if err := fsutil.WriteAtomic(filepath.Join(storage.TranscriptsDir(), transcriptFilename), []byte(markdown), fsutil.ConfigFileMode); err != nil {
 		return WorkflowResult{OK: false, Error: err.Error()}
 	}
-	logger.Info("[asr] 转写文本已写入: " + filepath.Join(storage.TranscriptsDir(), transcriptFilename))
+	logger.Info("[asr] wrote transcript: " + filepath.Join(storage.TranscriptsDir(), transcriptFilename))
 
 	summaryFilename := ""
 	if strings.TrimSpace(summary) != "" {
@@ -241,7 +241,7 @@ func RunTranscriptionWorkflow(storage *Storage, entry Entry, cfg AsrConfig, logg
 		if err := fsutil.WriteAtomic(filepath.Join(storage.SummariesDir(), summaryFilename), []byte(strings.TrimSpace(summary)), fsutil.ConfigFileMode); err != nil {
 			return WorkflowResult{OK: false, Error: err.Error()}
 		}
-		logger.Info("[asr] 摘要文本已写入: " + filepath.Join(storage.SummariesDir(), summaryFilename))
+		logger.Info("[asr] wrote summary: " + filepath.Join(storage.SummariesDir(), summaryFilename))
 	}
 
 	return WorkflowResult{
@@ -292,7 +292,7 @@ type responseEnvelope struct {
 func transcribeWithModelProxy(audioOssURL string, audioDurationMS float64, apiConfig *AsrAPIConfig, logger Logger) TranscriptionResult {
 	audioOssURL = strings.TrimSpace(audioOssURL)
 	if audioOssURL == "" {
-		return TranscriptionResult{OK: false, Error: "API 模式缺少 audioOssUrl，无法调用 model-proxy"}
+		return TranscriptionResult{OK: false, Error: "API mode requires audioOssUrl to call model-proxy"}
 	}
 	api := AsrAPIConfig{}
 	if apiConfig != nil {
@@ -303,7 +303,7 @@ func transcribeWithModelProxy(audioOssURL string, audioDurationMS float64, apiCo
 		apiKey = normalizeAPIKeyHeader(creds.ResolveAPIKey().Value)
 	}
 	if apiKey == "" {
-		return TranscriptionResult{OK: false, Error: "API Key 未设置，无法调用 model-proxy"}
+		return TranscriptionResult{OK: false, Error: "Cannot call model-proxy without an API key"}
 	}
 	submitEndpoint := resolveSubmitEndpoint(&api)
 	body := submitRequest{AudioOssURL: audioOssURL}
@@ -313,7 +313,7 @@ func transcribeWithModelProxy(audioOssURL string, audioDurationMS float64, apiCo
 	if api.EnableNormalization != nil {
 		body.EnableNormalization = api.EnableNormalization
 	}
-	logger.Info("[asr-submit] 提交长录音任务: endpoint=" + submitEndpoint)
+	logger.Info("[asr-submit] submitting long recording: endpoint=" + submitEndpoint)
 
 	raw, status, err := doJSONWithRetry(http.MethodPost, submitEndpoint, apiKey, body, logger, "asr-submit")
 	if err != nil {
@@ -324,15 +324,15 @@ func transcribeWithModelProxy(audioOssURL string, audioDurationMS float64, apiCo
 	}
 	data, envelopeErr := unwrapStatusResponse(raw)
 	if envelopeErr != "" {
-		return TranscriptionResult{OK: false, Error: "Model Proxy ASR 提交失败: " + envelopeErr}
+		return TranscriptionResult{OK: false, Error: "Model Proxy ASR submission failed: " + envelopeErr}
 	}
 	taskID := strings.TrimSpace(data.TaskID)
 	requestID := strings.TrimSpace(data.RequestID)
 	taskStatus := normalizeTaskStatus(data.Status)
 	if taskID == "" {
-		return TranscriptionResult{OK: false, Error: "Model Proxy ASR 响应缺少 taskId"}
+		return TranscriptionResult{OK: false, Error: "Model Proxy ASR response missing taskId"}
 	}
-	logger.Info(fmt.Sprintf("[asr] Model Proxy 长录音任务已提交: taskId=%s, status=%s, requestId=%s", taskID, firstNonEmpty(taskStatus, "UNKNOWN"), firstNonEmpty(requestID, "n/a")))
+	logger.Info(fmt.Sprintf("[asr] Model Proxy recording submitted: taskId=%s, status=%s, requestId=%s", taskID, firstNonEmpty(taskStatus, "UNKNOWN"), firstNonEmpty(requestID, "n/a")))
 	if longRecordingFailureStatuses[taskStatus] {
 		return TranscriptionResult{OK: false, Error: buildStatusError(data, taskStatus)}
 	}
@@ -347,7 +347,7 @@ func pollLongRecordingTask(apiKey, taskID, initialRequestID string, audioDuratio
 		queryURL := strings.TrimRight(base, "/") + "/" + urlPathEscape(taskID)
 		raw, statusCode, err := doJSONGet(queryURL, apiKey)
 		if err != nil {
-			logger.Warn(fmt.Sprintf("[asr-query] 长录音任务查询网络异常: taskId=%s, attempt=%d, error=%s", taskID, attempt, err.Error()))
+			logger.Warn(fmt.Sprintf("[asr-query] network error: taskId=%s, attempt=%d, error=%s", taskID, attempt, err.Error()))
 			if attempt < defaultLongRecordingMaxPolls {
 				time.Sleep(pollInterval)
 				continue
@@ -356,7 +356,7 @@ func pollLongRecordingTask(apiKey, taskID, initialRequestID string, audioDuratio
 		}
 		if statusCode < 200 || statusCode >= 300 {
 			if isRetryableStatus(statusCode) && attempt < defaultLongRecordingMaxPolls {
-				logger.Warn(fmt.Sprintf("[asr-query] 长录音任务查询暂时失败: taskId=%s, attempt=%d, status=%d", taskID, attempt, statusCode))
+				logger.Warn(fmt.Sprintf("[asr-query] temporarily unavailable: taskId=%s, attempt=%d, status=%d", taskID, attempt, statusCode))
 				time.Sleep(pollInterval)
 				continue
 			}
@@ -364,12 +364,12 @@ func pollLongRecordingTask(apiKey, taskID, initialRequestID string, audioDuratio
 		}
 		data, envelopeErr := unwrapStatusResponse(raw)
 		if envelopeErr != "" {
-			return TranscriptionResult{OK: false, Error: "Model Proxy ASR 查询失败: " + envelopeErr}
+			return TranscriptionResult{OK: false, Error: "Model Proxy ASR query failed: " + envelopeErr}
 		}
 		status := firstNonEmpty(normalizeTaskStatus(data.Status), "UNKNOWN")
 		requestID := firstNonEmpty(strings.TrimSpace(data.RequestID), initialRequestID)
 		if status != lastStatus {
-			logger.Info(fmt.Sprintf("[asr] Model Proxy 长录音任务状态: taskId=%s, status=%s, attempt=%d, requestId=%s", taskID, status, attempt, firstNonEmpty(requestID, "n/a")))
+			logger.Info(fmt.Sprintf("[asr] Model Proxy task status: taskId=%s, status=%s, attempt=%d, requestId=%s", taskID, status, attempt, firstNonEmpty(requestID, "n/a")))
 			lastStatus = status
 		}
 		if status == "SUCCEEDED" {
@@ -379,13 +379,13 @@ func pollLongRecordingTask(apiKey, taskID, initialRequestID string, audioDuratio
 			return TranscriptionResult{OK: false, Error: buildStatusError(data, status)}
 		}
 		if !longRecordingRunningStatuses[status] {
-			return TranscriptionResult{OK: false, Error: "Model Proxy ASR 返回未知任务状态: " + status}
+			return TranscriptionResult{OK: false, Error: "Unknown Model Proxy ASR task status: " + status}
 		}
 		if attempt < defaultLongRecordingMaxPolls {
 			time.Sleep(pollInterval)
 		}
 	}
-	return TranscriptionResult{OK: false, Error: fmt.Sprintf("Model Proxy ASR 轮询超时: taskId=%s", taskID)}
+	return TranscriptionResult{OK: false, Error: fmt.Sprintf("Model Proxy ASR polling timed out: taskId=%s", taskID)}
 }
 
 func buildSuccessResult(taskID, requestID string, data statusResponse, audioDurationMS float64, logger Logger) TranscriptionResult {
@@ -403,10 +403,10 @@ func buildSuccessResult(taskID, requestID string, data statusResponse, audioDura
 	if text == "" {
 		text = firstNonEmpty(sourceText, summaryText)
 		if sourceText == "" && summaryText != "" {
-			logger.Warn("[asr] Model Proxy 长录音结果缺少 sourceTextList/sourceText，已回退使用 summaryResult 作为转写文本: taskId=" + taskID)
+			logger.Warn("[asr] sourceTextList/sourceText missing; using summaryResult as transcript: taskId=" + taskID)
 		}
 	}
-	logger.Info(fmt.Sprintf("[asr] Model Proxy 长录音转写完成: taskId=%s, requestId=%s, chars=%d", taskID, firstNonEmpty(requestID, "n/a"), len([]rune(text))))
+	logger.Info(fmt.Sprintf("[asr] Model Proxy transcription complete: taskId=%s, requestId=%s, chars=%d", taskID, firstNonEmpty(requestID, "n/a"), len([]rune(text))))
 	return TranscriptionResult{
 		OK: true, Text: text, Segments: segments, Summary: title, SummaryText: summaryText, Category: category,
 		SourceInfo:  TranscriptSource{Provider: "model-proxy", TaskID: taskID, RequestID: requestID, Status: "SUCCEEDED"},

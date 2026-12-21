@@ -12,14 +12,14 @@ import (
 )
 
 func newShareCmd() *cobra.Command {
-	root := &cobra.Command{Use: "share", Short: "查询企业分享、阅读正文和下载附件（无需 daemon）"}
+	root := &cobra.Command{Use: "share", Short: "Browse enterprise shares, read text and download files (no daemon required)"}
 	for _, spec := range []struct{ use, short string }{
-		{"overview", "分组汇总我收到的、我发出的和管理员可见的其他分享"},
-		{"list", "按时间从新到旧列出分享"},
-		{"count", "统计全部匹配分享的条数"},
-		{"get <assetId>", "阅读一条分享的正文或文件说明"},
-		{"download <assetId>", "下载并校验一个分享文件"},
-		{"status <requestId>", "查询本人发起的文件分享进度"},
+		{"overview", "Group shares by received, sent and other shares visible to administrators"},
+		{"list", "List matching shares, newest first"},
+		{"count", "Count all matching shares"},
+		{"get <assetId>", "Read shared text or file details"},
+		{"download <assetId>", "Download and verify a shared file"},
+		{"status <requestId>", "Check the status of a file share you initiated"},
 	} {
 		cmd := &cobra.Command{Use: spec.use, Short: spec.short, Args: cobra.ExactArgs(1), RunE: run(shareRun)}
 		f := cmd.Flags()
@@ -27,33 +27,33 @@ func newShareCmd() *cobra.Command {
 		case "list", "count", "overview":
 			cmd.Args = cobra.NoArgs
 			if cmd.Name() == "overview" {
-				f.Bool("count-only", false, "只返回去重后的总数和各组条数")
+				f.Bool("count-only", false, "Return only the deduplicated total and counts by group")
 			} else {
-				f.String("scope", "received", "received 收到、direct 定向收到、sent 已发送、public 全员可见、organization 本组织全部分享（仅管理员）")
+				f.String("scope", "received", "Scope: received, direct, sent, public, or organization (administrators only)")
 			}
-			f.String("category", "", "text 或 file")
-			f.String("sender", "", "发送人显示名包含的文字")
-			f.String("keyword", "", "搜索标题、分享人或文本正文，不搜文件内容，最多 100 个字符")
-			f.String("date", "", "today、yesterday 或 YYYY-MM-DD")
-			f.String("from", "", "起点（含），YYYY-MM-DD 或 RFC3339")
-			f.String("to", "", "终点（不含），YYYY-MM-DD 或 RFC3339")
-			f.String("tz", "", "日历日期所在时区，如 Asia/Shanghai，默认本机时区")
+			f.String("category", "", "Filter by text or file")
+			f.String("sender", "", "Match part of the sender's display name")
+			f.String("keyword", "", "Search titles, senders and text bodies, excluding file contents (up to 100 characters)")
+			f.String("date", "", "today, yesterday or YYYY-MM-DD")
+			f.String("from", "", "Inclusive start in YYYY-MM-DD or RFC3339 format")
+			f.String("to", "", "Exclusive end in YYYY-MM-DD or RFC3339 format")
+			f.String("tz", "", "Time zone for calendar dates, e.g. Asia/Shanghai (defaults to local time)")
 			addLastDaysFlag(cmd)
 			if cmd.Name() != "count" {
-				prefix := ""
+				suffix := ""
 				if cmd.Name() == "overview" {
-					prefix = "每组"
+					suffix = " per group"
 				}
-				f.Int("limit", 20, prefix+"最多返回的条数")
-				f.Int("offset", 0, prefix+"跳过已匹配的条数")
-				f.Bool("all", false, "返回全部匹配项")
+				f.Int("limit", 20, "Maximum number of matches to return"+suffix)
+				f.Int("offset", 0, "Number of matches to skip"+suffix)
+				f.Bool("all", false, "Return all matching shares")
 			}
 		case "get", "download":
-			f.Bool("organization", false, "读取 --scope organization 查到的分享（仅管理员）")
+			f.Bool("organization", false, "Access a share from --scope organization (administrators only)")
 			if cmd.Name() == "get" {
-				f.Bool("recipients", false, "仅查看可见的分享范围和接收人姓名，省略正文")
+				f.Bool("recipients", false, "Show only the visible scope and recipient names")
 			} else {
-				f.String("output", "", "保存到新文件，默认生成私有临时文件")
+				f.String("output", "", "Save to a new file (defaults to a private temporary file)")
 			}
 		}
 		root.AddCommand(cmd)
@@ -66,17 +66,17 @@ func shareFilter(cmd *cobra.Command, now time.Time) (transfercloud.ShareFilter, 
 	bad := func(msg string) (transfercloud.ShareFilter, error) { return f, errs.New(errs.CodeInvalidArgument, msg) }
 	if flagBool(cmd, "count-only") {
 		if cmd.Flags().Changed("limit") || cmd.Flags().Changed("offset") || flagBool(cmd, "all") {
-			return bad("--count-only 不能和 --limit、--offset 或 --all 同时使用")
+			return bad("--count-only cannot be combined with --limit, --offset or --all")
 		}
 	} else if cmd.Name() == "list" || cmd.Name() == "overview" {
 		f.Limit, _ = cmd.Flags().GetInt("limit")
 		f.Offset, _ = cmd.Flags().GetInt("offset")
 		if f.Limit < 1 || f.Offset < 0 {
-			return bad("--limit 须为正整数，--offset 不能为负")
+			return bad("--limit must be positive and --offset cannot be negative")
 		}
 		if flagBool(cmd, "all") {
 			if cmd.Flags().Changed("limit") {
-				return bad("--all 和 --limit 只能选择一个")
+				return bad("Choose either --all or --limit")
 			}
 			f.Limit = 0
 		}
@@ -86,7 +86,7 @@ func shareFilter(cmd *cobra.Command, now time.Time) (transfercloud.ShareFilter, 
 		var err error
 		loc, err = time.LoadLocation(tz)
 		if err != nil {
-			return bad("请提供有效的时区名称")
+			return bad("Enter a valid time zone name")
 		}
 	}
 	span, err := lastDaysWindow(cmd)
@@ -100,7 +100,7 @@ func shareFilter(cmd *cobra.Command, now time.Time) (transfercloud.ShareFilter, 
 	}
 	if cmd.Flags().Changed("date") {
 		if cmd.Flags().Changed("from") || cmd.Flags().Changed("to") {
-			return bad("--date 不能和 --from 或 --to 同时使用")
+			return bad("--date cannot be combined with --from or --to")
 		}
 		day := flagStr(cmd, "date")
 		switch day {
@@ -111,7 +111,7 @@ func shareFilter(cmd *cobra.Command, now time.Time) (transfercloud.ShareFilter, 
 		}
 		f.From, err = time.ParseInLocation(time.DateOnly, day, loc)
 		if err != nil {
-			return bad("--date 需要 today、yesterday 或 YYYY-MM-DD")
+			return bad("--date requires today, yesterday or YYYY-MM-DD")
 		}
 		f.To = f.From.AddDate(0, 0, 1)
 	} else {
@@ -125,12 +125,12 @@ func shareFilter(cmd *cobra.Command, now time.Time) (transfercloud.ShareFilter, 
 				*dst, err = time.Parse(time.RFC3339, raw)
 			}
 			if err != nil {
-				return bad("时间边界需要 YYYY-MM-DD 或带时区的 RFC3339")
+				return bad("Use YYYY-MM-DD or RFC3339 with a time zone offset for time boundaries")
 			}
 		}
 	}
 	if !f.From.IsZero() && !f.To.IsZero() && !f.From.Before(f.To) {
-		return bad("--from 必须早于 --to")
+		return bad("--from must be earlier than --to")
 	}
 	return f, nil
 }
@@ -143,7 +143,7 @@ func shareRun(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, erro
 		return c.GetShare(cmd.Context(), args[0], admin, flagBool(cmd, "recipients"))
 	case "download":
 		if cmd.Flags().Changed("output") && strings.TrimSpace(flagStr(cmd, "output")) == "" {
-			return nil, errs.New(errs.CodeInvalidArgument, "请指定目标文件名")
+			return nil, errs.New(errs.CodeInvalidArgument, "Specify a destination filename")
 		}
 		path, err := c.DownloadShare(cmd.Context(), args[0], admin, flagStr(cmd, "output"))
 		if err != nil {

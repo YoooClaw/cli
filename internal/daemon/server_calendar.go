@@ -28,7 +28,7 @@ func (s *server) handleCalendarIngest(w http.ResponseWriter, r *http.Request) {
 	s.publishContext("calendars", "replace", "", result.ChangedFiles, err != nil, "days", contextevent.Details{ChangedDates: result.ChangedDates})
 	if err != nil {
 		s.logger.Error(fmt.Sprintf("[calendars] requestId=%s write failed: %v", r.Header.Get(relay.InternalRequestIDHeader), err))
-		writeJSON(w, http.StatusInternalServerError, errBody("CALENDAR_WRITE_FAILED", "日程数据保存失败"))
+		writeJSON(w, http.StatusInternalServerError, errBody("CALENDAR_WRITE_FAILED", "Cannot save calendar data"))
 		return
 	}
 	requestID := r.Header.Get(relay.InternalRequestIDHeader)

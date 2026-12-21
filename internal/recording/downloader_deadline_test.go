@@ -76,10 +76,10 @@ func TestDownloadTerminalFailuresAreLoggedWithoutSignedURL(t *testing.T) {
 			}
 			result := DownloadFile(source.URL+"?signature=secret-value", filepath.Join(t.TempDir(), "audio"), log, opts)
 			messages := strings.Join(log.messages, "\n")
-			if result.OK || !strings.Contains(messages, "开始下载") || !strings.Contains(messages, "下载失败") {
+			if result.OK || !strings.Contains(messages, "downloading") || !strings.Contains(messages, "download failed") {
 				t.Fatalf("missing lifecycle logs: %s", messages)
 			}
-			if code == 403 && !strings.Contains(messages, "签名链接刷新失败") {
+			if code == 403 && !strings.Contains(messages, "signed URL refresh failed") {
 				t.Fatal("missing refresh failure")
 			}
 			if strings.Contains(messages, source.URL) || strings.Contains(messages, "secret-value") {

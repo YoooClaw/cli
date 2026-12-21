@@ -43,7 +43,7 @@ func NormalizeRepeatTimes(in RepeatInput) (int, error) {
 
 func validateRepeatTimes(value float64) (int, error) {
 	if value != math.Trunc(value) || math.IsInf(value, 0) || math.IsNaN(value) || value < 0 {
-		return 0, errors.New("repeat_times 必须是 >=0 的整数")
+		return 0, errors.New("repeat_times must be a nonnegative integer")
 	}
 	return int(value), nil
 }
@@ -51,7 +51,7 @@ func validateRepeatTimes(value float64) (int, error) {
 // AssertAncsRepeatTimes 限定当前 ANCS 路径仅支持 0（无限循环）或 1（播放一轮）。
 func AssertAncsRepeatTimes(repeatTimes int) error {
 	if repeatTimes != 0 && repeatTimes != 1 {
-		return errors.New("当前 ANCS 路径仅支持 repeat_times=0（无限循环）或 1（播放一轮）；N>=2 需非 ANCS 路径")
+		return errors.New("ANCS supports repeat_times=0 (indefinite) or 1 (once). Values >=2 require a non-ANCS route")
 	}
 	return nil
 }

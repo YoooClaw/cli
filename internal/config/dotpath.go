@@ -131,7 +131,7 @@ func CoerceValue(path, raw string) (any, error) {
 		}
 		n, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
-			return nil, errs.Newf(errs.CodeInvalidArgument, "%s 需要数字，收到：%s", path, raw)
+			return nil, errs.Newf(errs.CodeInvalidArgument, "%s requires a number, got %s", path, raw)
 		}
 		return n, nil
 	case booleanPaths[path]:
@@ -141,7 +141,7 @@ func CoerceValue(path, raw string) (any, error) {
 		case "false":
 			return false, nil
 		}
-		return nil, errs.Newf(errs.CodeInvalidArgument, "%s 需要 true/false，收到：%s", path, raw)
+		return nil, errs.Newf(errs.CodeInvalidArgument, "%s requires true or false, got %s", path, raw)
 	case arrayPaths[path]:
 		parts := strings.Split(raw, ",")
 		out := make([]any, 0, len(parts))

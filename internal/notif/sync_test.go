@@ -1,7 +1,11 @@
 package notif
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/YoooClaw/cli/internal/applocale"
 )
 
 func makeItems(n int) []StoredNotification {
@@ -239,5 +243,34 @@ func TestSafeSlice(t *testing.T) {
 	}
 	if got := safeSlice(items, 10, 12); len(got) != 0 {
 		t.Errorf("start beyond len should be empty: %d", len(got))
+	}
+}
+
+func TestSyncDisplayLanguage(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "notifications")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const day = "2026-06-07"
+	items := makeItems(1)
+	items[0].AppName = "com.bytedance.ee.lark"
+	items[0].AppDisplayName = "Feishu - AI Work Platform"
+	writeDateFile(t, dir, day, items)
+	if err := applocale.Save(filepath.Join(root, "state"), "zh-CN"); err != nil {
+		t.Fatal(err)
+	}
+	fetched, err := FetchSync(dir, day, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range []map[string]any{NextSync(dir, allScope), fetched} {
+		got := res["notifications"].([]StoredNotification)
+		if len(got) != 1 || got[0].AppDisplayName != "飞书" {
+			t.Fatal(got)
+		}
+	}
+	if readDateFile(dir, day)[0].AppDisplayName != items[0].AppDisplayName {
+		t.Fatal("stored name changed")
 	}
 }

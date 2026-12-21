@@ -35,7 +35,7 @@ def error_body(raw, key):
     try:
         body = json.loads(text)
     except ValueError:
-        return "非 JSON 错误响应，正文已省略。"
+        return "Non-JSON error response; body omitted."
     def select(value):
         if not isinstance(value, dict):
             return diagnostic_text(value, key) if isinstance(value, (str, int, float)) else None
@@ -55,7 +55,7 @@ def load_api_key():
     try:
         contents = config_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
-        raise ApiError("无法从 ~/.config/yoooclaw/credentials 读取 MODEL_PROXY_API_KEY，请检查配置。") from None
+        raise ApiError("Cannot read MODEL_PROXY_API_KEY from ~/.config/yoooclaw/credentials. Check configuration.") from None
     key = None
     for line in contents.splitlines():
         line = line.strip()
@@ -66,10 +66,10 @@ def load_api_key():
             key = value.strip()
             if key.startswith(("'", '"')):
                 if len(key) < 2 or key[-1] != key[0]:
-                    raise ApiError("MODEL_PROXY_API_KEY 的引号未闭合，请检查凭证文件。")
+                    raise ApiError("Unclosed quotation mark in MODEL_PROXY_API_KEY. Check the credentials file.")
                 key = key[1:-1]
     if key is None or not key.strip() or any(c in key for c in "\r\n"):
-        raise ApiError("credentials 中的 MODEL_PROXY_API_KEY 必须是非空字符串且不能包含换行。")
+        raise ApiError("MODEL_PROXY_API_KEY must be a nonempty single-line string.")
     return key.strip()
 
 def request(method, path, payload=None, *, timeout=None):
@@ -95,15 +95,15 @@ def request(method, path, payload=None, *, timeout=None):
             exc.close()
         if exc.headers and exc.headers.get("x-request-id"):
             details["request_id"] = diagnostic_text(exc.headers.get("x-request-id"), key)
-        raise ApiError(f"服务返回 HTTP {exc.code}。未自动重试。", **details) from None
+        raise ApiError(f"Service returned HTTP {exc.code}. No automatic retry.", **details) from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise ApiError("请求未完成，结果不确定。不要重复提交生成请求；已有任务请使用任务 ID 查询。") from None
+        raise ApiError("Request outcome unknown. Verify the original request or query its task ID before another submission.") from None
     except (ValueError, UnicodeError):
-        raise ApiError("服务返回无法解析的响应。不要自动重新提交生成请求。") from None
+        raise ApiError("Cannot parse service response. Verify the original request before submitting again.") from None
     if not isinstance(result, dict):
-        raise ApiError("服务返回的 JSON 结构不符合预期。")
+        raise ApiError("Unexpected JSON response structure.")
     if result.get("error") or result.get("code") not in (None, 0, "0", 200, "200"):
-        raise ApiError("服务返回业务错误；请核实鉴权、参数或余额后再继续。", response_body=error_body(json.dumps(result, ensure_ascii=False), key))
+        raise ApiError("Service rejected the request. Check authentication, parameters and available credits.", response_body=error_body(json.dumps(result, ensure_ascii=False), key))
     # Video task failures arrive as HTTP 200; sanitize their diagnostics with
     # the credential used for this request before exposing them to the caller.
     if result.get("request_id") is not None:
@@ -118,7 +118,7 @@ def request(method, path, payload=None, *, timeout=None):
 def positive(value):
     result = int(value)
     if result <= 0:
-        raise argparse.ArgumentTypeError("必须是正整数")
+        raise argparse.ArgumentTypeError("Expected a positive integer")
     return result
 
 def media_url(item, field="url"):
@@ -130,7 +130,7 @@ def media_url(item, field="url"):
                 return url
         except ValueError:
             pass
-    raise ApiError("响应缺少有效的供应商原始媒体链接；请核实原结果，不要重新生成。")
+    raise ApiError("Missing original provider media URL. Verify the original result before generating again.")
 
 def emit(value):
     print(json.dumps(value, ensure_ascii=False), flush=True)
@@ -144,15 +144,15 @@ def execute(run, args):
     try:
         return run(args) or 0
     except (ApiError, OSError, ValueError) as exc:
-        message = str(exc) if isinstance(exc, ApiError) else "本地配置读取失败，请检查凭证文件格式和权限。"
+        message = str(exc) if isinstance(exc, ApiError) else "Cannot read local configuration. Check credentials file format and permissions."
         emit({"status": "error", "message": message, **(exc.details if isinstance(exc, ApiError) else {})})
         return 1
 
 def check_generation(args):
     if not args.confirmed:
-        raise ApiError("先向用户展示规格与本次积分，获得选择及授权后再传 --confirmed。")
+        raise ApiError("Present the specifications and estimated credits, then obtain approval before using --confirmed.")
     if not args.prompt.strip():
-        raise ApiError("生成描述不能为空。")
+        raise ApiError("Generation prompt cannot be empty.")
 
 
 # ── 结果保存与交付文本 ──
@@ -178,7 +178,7 @@ def download(url, kind, save_dir, stem):
     with urllib.request.urlopen(req, timeout=120) as response:
         mime = (response.headers.get_content_type() or "").lower()
         if not mime.startswith(kind + "/"):
-            raise ApiError("下载内容类型不是" + ("图片" if kind == "image" else "视频") + "：" + mime)
+            raise ApiError("Unexpected content type for " + ("image" if kind == "image" else "video") + ": " + mime)
         suffix = MEDIA_TYPES.get(mime, "." + mime.split("/")[-1][:8])
         fd, tmp = tempfile.mkstemp(dir=target_dir, prefix=".download-")
         size = 0
@@ -190,10 +190,10 @@ def download(url, kind, save_dir, stem):
                         break
                     size += len(chunk)
                     if size > DOWNLOAD_LIMIT:
-                        raise ApiError("下载内容超过 1GB 上限")
+                        raise ApiError("Download exceeds the 1 GB limit")
                     out.write(chunk)
             if size == 0:
-                raise ApiError("下载内容为空")
+                raise ApiError("Download is empty")
             path = target_dir / (stem + suffix)
             index = 2
             while path.exists():
@@ -208,13 +208,13 @@ def download(url, kind, save_dir, stem):
 
 def reply_markdown(kind, urls, prompt):
     """每个结果一行描述性下载链接；链接原样取自接口结果。"""
-    label = "图片" if kind == "image" else "视频"
+    label = "image" if kind == "image" else "video"
     subject = re.sub(r"[\[\]()\\\r\n]+", " ", prompt).strip()
     subject = (subject[:20] + "…") if len(subject) > 20 else subject
     lines = []
     for index, url in enumerate(urls, 1):
         suffix = f" {index}" if len(urls) > 1 else ""
-        text = f"{subject}{label}{suffix}（点击下载）" if subject else f"{label}{suffix}（点击下载）"
+        text = f"{subject} {label}{suffix} (download)" if subject else f"{label}{suffix} (download)"
         lines.append(f"[{text}]({url})")
     return "\n".join(lines)
 

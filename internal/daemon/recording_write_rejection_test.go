@@ -122,7 +122,7 @@ func TestRecordingWriteLogsEscapeInjection(t *testing.T) {
 			t.Fatalf("unsafe log %q: %s", fragment, logs)
 		}
 	}
-	for _, fragment := range []string{"recording.write.rejected", "[recording-status]", "写入失败", `abc\nforged-line-here`} {
+	for _, fragment := range []string{"recording.write.rejected", "[recording-status]", "write failed", `abc\nforged-line-here`} {
 		if !strings.Contains(logs, fragment) {
 			t.Fatalf("missing %q: %s", fragment, logs)
 		}

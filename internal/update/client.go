@@ -69,7 +69,7 @@ func Platform(goos, goarch string) (string, string, error) {
 		arch = "x64"
 	}
 	if (platform != "macos" && platform != "linux" && platform != "windows") || (arch != "arm64" && arch != "x64") {
-		return "", "", fail("UNSUPPORTED_PLATFORM", "当前系统或架构不支持更新")
+		return "", "", fail("UNSUPPORTED_PLATFORM", "Updates are unavailable for this OS or architecture")
 	}
 	return platform, arch, nil
 }
@@ -92,7 +92,7 @@ func NewIdentity(p paths.Paths) (Identity, error) {
 	}
 	key := creds.ResolveAPIKey().Value
 	if key == "" {
-		return Identity{}, fail("AUTH_REQUIRED", "更新需要 API Key")
+		return Identity{}, fail("AUTH_REQUIRED", "Updates require an API key")
 	}
 	platform, arch, err := Platform(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
@@ -120,7 +120,7 @@ func NewIdentity(p paths.Paths) (Identity, error) {
 	stored := strings.TrimSpace(string(raw))
 	deviceID := canonicalDeviceID(stored)
 	if !deviceIDPattern.MatchString(deviceID) {
-		return Identity{}, fail("INVALID_IDENTITY", "更新设备标识损坏")
+		return Identity{}, fail("INVALID_IDENTITY", "Corrupt update device identifier")
 	}
 	if deviceID != stored {
 		if err := fsutil.WriteAtomic(idPath, []byte(deviceID), 0600); err != nil {
@@ -138,11 +138,11 @@ func (id Identity) Key() (string, error) {
 		return "", err
 	}
 	if "https://"+config.ResolveCloudHost(cfg) != id.BaseURL || paths.RootDir() != id.Root {
-		return "", fail("ENV_CHANGED", "更新环境已改变，请重新检查")
+		return "", fail("ENV_CHANGED", "Update environment changed. Check again")
 	}
 	key := creds.ResolveAPIKey().Value
 	if key == "" || Hash([]byte(key)) != id.KeyHash {
-		return "", fail("AUTH_CHANGED", "更新账号已改变，请重新检查")
+		return "", fail("AUTH_CHANGED", "Update account changed. Check again")
 	}
 	return key, nil
 }
@@ -162,7 +162,7 @@ type Client struct {
 func NewClient(id Identity) *Client {
 	return &Client{HTTP: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 5 || req.URL.Scheme != "https" || req.URL.Host != via[0].URL.Host {
-			return fail("INVALID_REDIRECT", "鉴权请求不允许跨主机重定向")
+			return fail("INVALID_REDIRECT", "Authenticated requests cannot redirect across hosts")
 		}
 		return nil
 	}}, Key: id.Key}
@@ -180,17 +180,17 @@ func (c *Client) request(ctx context.Context, id Identity, path string, body map
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", id.BaseURL+path, bytes.NewReader(raw))
 	if err != nil {
-		return fail("INVALID_ENDPOINT", "无效的更新服务地址")
+		return fail("INVALID_ENDPOINT", "Invalid update service address")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-Key-Id", key)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fail("NETWORK_ERROR", "更新服务请求失败")
+		return fail("NETWORK_ERROR", "Update service request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fail(fmt.Sprintf("HTTP_%d", resp.StatusCode), "更新服务拒绝请求")
+		return fail(fmt.Sprintf("HTTP_%d", resp.StatusCode), "Update service rejected the request")
 	}
 	var envelope struct {
 		Success bool            `json:"success"`
@@ -198,17 +198,17 @@ func (c *Client) request(ctx context.Context, id Identity, path string, body map
 		Data    json.RawMessage `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&envelope); err != nil {
-		return fail("INVALID_RESPONSE", "更新响应格式错误")
+		return fail("INVALID_RESPONSE", "Malformed update response")
 	}
 	if !envelope.Success || envelope.Code != "000000" {
 		code := envelope.Code
 		if !regexp.MustCompile(`^[A-Z0-9_]{1,64}$`).MatchString(code) {
 			code = "OTA_FAILED"
 		}
-		return fail(code, "更新服务业务请求失败")
+		return fail(code, "Update service reported a failure")
 	}
 	if err := json.Unmarshal(envelope.Data, out); err != nil {
-		return fail("INVALID_RESPONSE", "更新业务数据格式错误")
+		return fail("INVALID_RESPONSE", "Malformed update data")
 	}
 	return nil
 }
@@ -218,7 +218,7 @@ var versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[
 func Compare(a, b string) (int, error) {
 	pa, pb := versionPattern.FindStringSubmatch(a), versionPattern.FindStringSubmatch(b)
 	if pa == nil || pb == nil {
-		return 0, fail("INVALID_VERSION", "仅支持 x.y.z、x.y.z-alpha.N 或 x.y.z-beta.N 版本")
+		return 0, fail("INVALID_VERSION", "Supported versions: x.y.z, x.y.z-alpha.N, or x.y.z-beta.N")
 	}
 	cmp := func(x, y string) int {
 		if len(x) < len(y) {
@@ -261,7 +261,7 @@ func (c *Client) Check(ctx context.Context, id Identity, target string) (*Artifa
 		return nil, err
 	}
 	if data.UpdateAvailable == nil {
-		return nil, fail("INVALID_OFFER", "缺少更新决策")
+		return nil, fail("INVALID_OFFER", "Missing update decision")
 	}
 	if !*data.UpdateAvailable {
 		return nil, nil
@@ -270,7 +270,7 @@ func (c *Client) Check(ctx context.Context, id Identity, target string) (*Artifa
 	u, err := url.Parse(a.DownloadURL)
 	comparison, verErr := Compare(a.TargetVersion, id.CurrentVersion)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || verErr != nil || comparison <= 0 || (target != "" && a.TargetVersion != target) || a.FileSize <= 0 || a.FileSize > 512<<20 || !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(a.FileHash) {
-		return nil, fail("INVALID_OFFER", "版本或制品信息无效")
+		return nil, fail("INVALID_OFFER", "Invalid version or artifact metadata")
 	}
 	return &a, nil
 }
@@ -284,34 +284,34 @@ func (c *Client) refresh(ctx context.Context, id Identity, a Artifact) (*Artifac
 		return nil, err
 	}
 	if fresh == nil {
-		return nil, fail("OFFER_REVOKED", "当前版本已无安装资格")
+		return nil, fail("OFFER_REVOKED", "Version is no longer eligible for installation")
 	}
 	if fresh.FileHash != a.FileHash || fresh.FileSize != a.FileSize {
-		return nil, fail("ARTIFACT_CHANGED", "目标制品发生变化，请重新检查")
+		return nil, fail("ARTIFACT_CHANGED", "Target artifact changed. Check again")
 	}
 	return fresh, nil
 }
 func (c *Client) Download(ctx context.Context, a Artifact, destination string) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", a.DownloadURL, nil)
 	if err != nil {
-		return fail("INVALID_OFFER", "下载地址错误")
+		return fail("INVALID_OFFER", "Invalid download URL")
 	}
 	// Never send API credentials to the artifact host, including after redirects.
 	httpClient := *c.HTTP
 	httpClient.Timeout = 10 * time.Minute
 	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" || len(via) > 5 {
-			return fail("INVALID_REDIRECT", "下载重定向不安全")
+			return fail("INVALID_REDIRECT", "Unsafe download redirect")
 		}
 		return nil
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fail("DOWNLOAD_FAILED", "下载失败")
+		return fail("DOWNLOAD_FAILED", "Download failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fail("DOWNLOAD_FAILED", "下载返回 HTTP "+strconv.Itoa(resp.StatusCode))
+		return fail("DOWNLOAD_FAILED", "Download returned HTTP "+strconv.Itoa(resp.StatusCode))
 	}
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
 	if err != nil {
@@ -322,15 +322,15 @@ func (c *Client) Download(ctx context.Context, a Artifact, destination string) e
 	closeErr := file.Close()
 	if copyErr != nil || closeErr != nil {
 		_ = os.Remove(destination)
-		return fail("DOWNLOAD_FAILED", "写入安装包失败")
+		return fail("DOWNLOAD_FAILED", "Cannot write installation package")
 	}
 	if n != a.FileSize {
 		_ = os.Remove(destination)
-		return fail("SIZE_MISMATCH", "安装包大小不一致")
+		return fail("SIZE_MISMATCH", "Installation package size mismatch")
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != a.FileHash {
 		_ = os.Remove(destination)
-		return fail("HASH_MISMATCH", "安装包 SHA-256 不一致")
+		return fail("HASH_MISMATCH", "Installation package SHA-256 mismatch")
 	}
 	return nil
 }

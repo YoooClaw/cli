@@ -20,7 +20,7 @@ type taskServiceVtbl struct {
 
 func connectLocal(service *ole.IDispatch) error {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
-		return fmt.Errorf("原生修复工具仅支持 Windows 64 位")
+		return fmt.Errorf("Native repair tool requires 64-bit Windows")
 	}
 	native, err := service.QueryInterface(ole.NewGUID("{2FABA4C7-4DA9-4013-9697-20CC3FD40F85}"))
 	if err != nil {
