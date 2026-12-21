@@ -166,3 +166,26 @@ func TestWorkspaceExternalRecords(t *testing.T) {
 		t.Fatal("wrote via symlink root")
 	}
 }
+
+func TestLocalContextSearch(t *testing.T) {
+	s := workspaceStore(t)
+	s.Workspace.Identity = "owner"
+	if err := os.Mkdir(s.Workspace.Dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	name := "2026-12-21-120000.md"
+	if err := os.WriteFile(filepath.Join(s.Workspace.Dir, name), []byte("preview-token"+strings.Repeat("x", 2100)+"end-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		source, query string
+		want          int
+	}{
+		{"", "preview-token", 1}, {"", "end-token", 0}, {RecordSource, "end-token", 1}, {"cli", "preview-token", 0},
+	} {
+		page, err := s.ListLocal(Filter{Source: tc.source, Query: tc.query})
+		if err != nil || len(page.Items) != tc.want {
+			t.Errorf("%+v: %v, %d items", tc, err, len(page.Items))
+		}
+	}
+}

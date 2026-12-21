@@ -31,7 +31,7 @@ func newShareCmd() *cobra.Command {
 			} else {
 				f.String("scope", "received", "Scope: received, direct, sent, public, or organization (administrators only)")
 			}
-			f.String("category", "", "Filter by text or file")
+			f.String("category", "", "Use file for file shares or text for text shares. Omit to include both")
 			f.String("sender", "", "Match part of the sender's display name")
 			f.String("keyword", "", "Search titles, senders and text bodies, excluding file contents (up to 100 characters)")
 			f.String("date", "", "today, yesterday or YYYY-MM-DD")

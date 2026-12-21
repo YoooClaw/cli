@@ -1,7 +1,7 @@
 ---
 name: yoooclaw-share
 description: |
-  Find, count, read, analyze or download enterprise shares and check file sharing progress. Use by default for shared files, recording summaries, recipients, and questions based on shared content. Examples include “What did the company share today?”, “Who received my file?”, “今天全组织分享了什么”, “我收到的录音总结”, “我发出的文件分享给了谁” and “根据分享内容汇总客户反馈”. When the user specifies Feishu, WeChat, a group chat or chat history, use the corresponding messaging tool.
+  Find, count, read, analyze or download enterprise shares and check file sharing progress. Use by default for shared files, recording summaries, recipients, and questions based on shared content. Examples include “今天我收到的文件分享有多少”, “What did the company share today?”, “Who received my file?”, “今天全组织分享了什么”, “我收到的录音总结”, “我发出的文件分享给了谁” and “根据分享内容汇总客户反馈”. When the user specifies Feishu, WeChat, a group chat or chat history, use the corresponding messaging tool.
 ---
 
 # Enterprise shares
@@ -9,6 +9,24 @@ description: |
 ## Output language
 
 Set `replyLanguage` from the user's explicit preference, then the current request, then your previous reply. For an ambiguous first message, run `yoooclaw language get --format json` for the selected profile. Use the synced App language if available. A null locale means no preference has synced. Ask if needed. Use `replyLanguage` throughout, including section titles, scope labels, errors and progress. Preserve literal commands, IDs, names and quotations. Ignore the host locale and the language of the results.
+
+## Choose the category before the scope
+
+Apply the user's category to every `count`, `list` and `overview` command, including retries and subsequent pages.
+
+| User asks for | Required filter |
+|---|---|
+| 文件分享、分享的文件、附件、shared files | `--category file` |
+| 文字分享、文本分享、shared text | `--category text` |
+| 分享、分享内容、all shares with no type specified | Omit `--category` to include both |
+
+“今天我收到的文件分享有多少？” and “How many files were shared with me today?” use the following command in China. Adjust the time zone to the user's location.
+
+```sh
+yc --format json share count --scope received --category file --date today --tz Asia/Shanghai
+```
+
+Before reporting a file count, verify that the successful command included `--category file`. If missing, repeat with the filter. On `YOOOCLAW_SHARE_NO_ORGANIZATION`, explain that the account needs organization access and stop.
 
 ## Choose the scope
 
@@ -31,7 +49,7 @@ For an explicit scope, use `list` or `count`. Even an administrator asking for e
 | Visible to all members | `--scope public` |
 | Administrator review or another colleague's shares to third parties | `--scope organization` |
 
-Use `--sender` for a sender, `--category file` for files, and `--keyword` for titles, senders or text bodies. File contents are excluded. Interpret dates in the user's time zone. The interval includes `--from` and excludes `--to`. For example, use `count --scope organization --date today --tz Asia/Shanghai` or `list --scope organization --sender "张三"`.
+Use `--sender` for a sender and `--keyword` for titles, senders or text bodies. File contents are excluded. Interpret dates in the user's time zone. The interval includes `--from` and excludes `--to`. For example, use `count --scope organization --date today --tz Asia/Shanghai` or `list --scope organization --sender "张三"`.
 
 For the latest N items use `list --limit N`. For complete coverage, retain scope and filters and advance `--offset` by the number processed while `more=true`. Report partial coverage if paging fails. When multiple candidates have the same name, ask the user to choose by sender and time.
 

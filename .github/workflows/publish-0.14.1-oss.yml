@@ -234,16 +234,14 @@ jobs:
             LOG_ARGS=(-20 "$CURRENT_TAG")
           fi
 
-          CHANGES=$(git log --no-merges --pretty=format:'%H' "${LOG_ARGS[@]}" | while read -r h; do
+          CHANGES=$(git log --no-merges --pretty=tformat:'%H' "${LOG_ARGS[@]}" | while read -r h; do
             subj=$(git log -1 --pretty=format:'%s' "$h")
-            if grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.].*)?$' <<< "$subj"; then
+            if grep -Eq '^(cli-)?[0-9]+\.[0-9]+\.[0-9]+([-.].*)?$' <<< "$subj"; then
               continue
             fi
             printf '• %s\n' "$subj"
             git log -1 --pretty=format:'%b' "$h" \
-              | grep -v -i -E '^(Co-Authored-By|Signed-off-by|Co-developed-by|Reviewed-by):' \
-              | sed '/^[[:space:]]*$/d' \
-              | sed 's/^/    /' || true
+              | awk 'NF && tolower($0) !~ /^(co-authored-by|signed-off-by|co-developed-by|reviewed-by):/ {print "    " $0}'
           done)
           [ -z "$CHANGES" ] && CHANGES="（无业务改动）"
 

@@ -115,3 +115,97 @@ func TestDataTTYDetection(t *testing.T) {
 		t.Fatal("pipe must allow bytes")
 	}
 }
+
+func TestOfflineContextReads(t *testing.T) {
+	home := sandbox(t)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	p := paths.For("default")
+	cfg := config.Default(p.Credentials)
+	enabled := true
+	cfg.Data.ContextRecords = &enabled
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	setKeys := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(paths.SharedCredentialsPath(), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setKeys(`{"apiKey":"offline-owner"}`)
+	store := data.New(p.Data, cfg.Data)
+	private, err := store.Put(strings.NewReader("private"), data.Metadata{Name: "private.txt", Source: "cli"}, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "Context")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "上传.txt")
+	content := "uploaded"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	list := func(args ...string) []any {
+		t.Helper()
+		out, code := execCLI(t, append([]string{"data", "list", "--format", "json"}, args...)...)
+		if code != 0 {
+			t.Fatal(out)
+		}
+		return decode(t, out)["items"].([]any)
+	}
+	if len(list()) != 2 || len(list("--source", "cli")) != 1 {
+		t.Fatal("missing saved or Context data")
+	}
+	items := list("--source", data.RecordSource, "--query", "上传")
+	if len(items) != 1 {
+		t.Fatal(items)
+	}
+	id := items[0].(map[string]any)["id"].(string)
+	if out, code := execCLI(t, "data", "show", id); code != 0 || !strings.Contains(out, "上传.txt") {
+		t.Fatal(out)
+	}
+	for mode, want := range map[string]string{"cat": content, "path": path + "\n"} {
+		root := newRootCmd()
+		var buf bytes.Buffer
+		root.SetOut(&buf)
+		root.SetArgs([]string{"data", mode, id})
+		exitCode = 0
+		if err := root.Execute(); err != nil || exitCode != 0 || buf.String() != want {
+			t.Fatal(mode, err, buf.String())
+		}
+	}
+	outFile := filepath.Join(home, "copy.txt")
+	if out, code := execCLI(t, "data", "get", id, "--out", outFile); code != 0 {
+		t.Fatal(out)
+	}
+	if b, err := os.ReadFile(outFile); err != nil || string(b) != content {
+		t.Fatal(err, string(b))
+	}
+	if _, code := execCLI(t, "data", "get", id, "--out", outFile); code == 0 {
+		t.Fatal("overwrote existing file")
+	}
+	if daemon.LocalRecordWorkspace("other", cfg) != nil {
+		t.Fatal("non-default profile inherited Context")
+	}
+	enabled = false
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(list()) != 1 || len(list("--source", data.RecordSource)) != 0 {
+		t.Fatal("disabled workspace listed")
+	}
+	enabled = true
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	setKeys(`{"apiKeys":[{"label":"a","key":"one"},{"label":"b","key":"two"}]}`)
+	if len(list()) != 1 || list()[0].(map[string]any)["id"] != private.Data.ID {
+		t.Fatal("ambiguous owner")
+	}
+	if _, code := execCLI(t, "data", "show", id); code == 0 {
+		t.Fatal("ambiguous owner read Context")
+	}
+}

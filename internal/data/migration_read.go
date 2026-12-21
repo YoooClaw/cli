@@ -45,6 +45,7 @@ func (s *Store) legacyGet(id, scope string, offset int64, limit int) (Object, []
 		obj.BlobPath = ""
 		obj.Name = p.Name
 		obj.Preview = o.Preview
+		obj.recordInfo = o.recordInfo
 		return obj, b, true, nil
 	}
 	if a.Owner != w.Identity || original.ClientLabel != w.Label || original.SHA256 != a.SHA256 {
@@ -85,9 +86,20 @@ func (x recordIndex) original(w *Workspace, id string, info os.FileInfo, aliases
 
 // Capture the directory, receipts and private candidates at one publication
 // boundary. Expensive page hydration and full text search run after unlocking.
-func (s *Store) recordSnapshot() (*os.Root, []Object, map[string]string, error) {
+func (s *Store) recordSnapshot(includePrivate bool) (*os.Root, []Object, map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Offline readers don't share the daemon's in-process mutex. Capture private
+	// candidates first so a concurrent publication can retire them via its receipt.
+	var old index
+	var err error
+	legacy := s.Workspace.Identity != "" && (s.Workspace.Cache == nil || !s.Workspace.Cache.migrated.Load())
+	if includePrivate || legacy {
+		old, err = s.read()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	x, err := s.workspaceIndex()
 	if err != nil {
 		return nil, nil, nil, err
@@ -104,34 +116,27 @@ func (s *Store) recordSnapshot() (*os.Root, []Object, map[string]string, error) 
 	} else if !os.IsNotExist(err) {
 		return nil, nil, nil, err
 	}
-	if s.Workspace.Identity == "" || s.Workspace.Cache != nil && s.Workspace.Cache.migrated.Load() {
-		return r, items, aliases, nil
-	}
-	old, err := s.read()
-	if err != nil {
-		if r != nil {
-			r.Close()
-		}
-		return nil, nil, nil, err
-	}
 	st := old.Migration
-	if st != nil && (!st.matches(s.Workspace) || st.Status == "completed") {
+	if !includePrivate && (!legacy || st != nil && (!st.matches(s.Workspace) || st.Status == "completed")) {
 		return r, items, aliases, nil
 	}
 	skip := map[string]bool{}
-	for k, id := range old.Keys {
-		if strings.HasPrefix(k, recordKey(s.Workspace.Label, "oss-import:")) {
-			skip[id] = true
+	if !includePrivate {
+		prefix := recordKey(s.Workspace.Label, "oss-import:")
+		for k, id := range old.Keys {
+			if strings.HasPrefix(k, prefix) {
+				skip[id] = true
+			}
 		}
 	}
 	for _, o := range old.Objects {
-		if o.Source != RecordSource || o.ClientLabel != s.Workspace.Label || skip[o.ID] {
+		if !includePrivate && (o.Source != RecordSource || o.ClientLabel != s.Workspace.Label || skip[o.ID]) {
 			continue
 		}
 		if _, ok := x.Legacy[o.ID]; ok {
 			continue
 		}
-		if st != nil && r != nil {
+		if st.matches(s.Workspace) && r != nil {
 			// A crash may have made the entry visible before the alias was saved.
 			if p, ok := st.Pending[o.ID]; ok && safeRecord(p.Name) {
 				if info, e := r.Lstat(p.Name); e == nil && migrationFileID(info) == p.Target {

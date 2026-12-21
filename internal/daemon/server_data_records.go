@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/YoooClaw/cli/internal/config"
+	"github.com/YoooClaw/cli/internal/creds"
 	"github.com/YoooClaw/cli/internal/data"
 	"github.com/YoooClaw/cli/internal/paths"
 )
@@ -100,17 +102,44 @@ func wuyingRecordHost(root string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
 }
 
+func recordWorkspaceDir(profile string, cfg config.Config) string {
+	if profile != paths.DefaultProfile {
+		return ""
+	}
+	if enabled := cfg.Data.ContextRecords; enabled != nil {
+		if !*enabled {
+			return ""
+		}
+	} else if runtime.GOOS != "linux" || !wuyingRecordHost("/") {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return ""
+	}
+	return filepath.Join(home, "Context")
+}
+
+// LocalRecordWorkspace resolves the same owner and migration identity as the
+// App without a daemon connection. Never choose between multiple accounts.
+func LocalRecordWorkspace(profile string, cfg config.Config) *data.Workspace {
+	dir := recordWorkspaceDir(profile, cfg)
+	if dir == "" {
+		return nil
+	}
+	entries := creds.ResolveAPIKeyEntries().Entries
+	if len(entries) != 1 || entries[0].Label == "" || entries[0].Key == "" {
+		return nil
+	}
+	entry := entries[0]
+	return &data.Workspace{Dir: dir, Label: entry.Label, Identity: dataIdentity(entry.Label, entry.Key, cfg)}
+}
+
 // Context belongs to the workspace owner, not every key that can reach the
 // daemon. Leave secondary clients, profiles and generic data on their private store.
 func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
-	if s.ctx.Paths.Profile != paths.DefaultProfile {
-		return
-	}
-	if enabled := s.cfg.Data.ContextRecords; enabled != nil {
-		if !*enabled {
-			return
-		}
-	} else if runtime.GOOS != "linux" || !wuyingRecordHost("/") {
+	dir := recordWorkspaceDir(s.ctx.Paths.Profile, s.cfg)
+	if dir == "" {
 		return
 	}
 	if a.scope() != "" {
@@ -119,12 +148,9 @@ func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
 			return
 		}
 	}
-	home, err := os.UserHomeDir()
-	if err == nil && filepath.IsAbs(home) {
-		store.Workspace = &data.Workspace{Dir: filepath.Join(home, "Context"), Label: a.clientLabel, Cache: s.recordCache}
-		if s.wakeRecordMigration != nil && a.scope() != "" {
-			store.Workspace.Identity = s.dataImportIdentity(a.clientLabel)
-		}
+	store.Workspace = &data.Workspace{Dir: dir, Label: a.clientLabel, Cache: s.recordCache}
+	if s.wakeRecordMigration != nil && a.scope() != "" {
+		store.Workspace.Identity = s.dataImportIdentity(a.clientLabel)
 	}
 }
 

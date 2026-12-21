@@ -85,6 +85,8 @@ type Object struct {
 	Preview       *string         `json:"preview"`
 	Meta          json.RawMessage `json:"meta"`
 	BlobPath      string          `json:"blobPath"`
+	// Only populated by a workspace read, never persisted or accepted from input.
+	recordInfo os.FileInfo
 }
 type index struct {
 	Migration *migrationState   `json:"contextMigrationV1,omitempty"`
@@ -430,7 +432,11 @@ func (s *Store) put(r io.Reader, m Metadata, label string, maxBytes int64, expec
 	idBytes[6] = (idBytes[6] & 15) | 64
 	idBytes[8] = (idBytes[8] & 63) | 128
 	id := fmt.Sprintf("%x-%x-%x-%x-%x", idBytes[:4], idBytes[4:6], idBytes[6:8], idBytes[8:10], idBytes[10:])
-	o := Object{1, id, sum, n, media, m.MIME, format, m.Name, m.Title, m.Tags, m.Note, m.Source, label, time.Now(), m.CapturedAt, preview, m.Meta, rel}
+	o := Object{
+		SchemaVersion: 1, ID: id, SHA256: sum, SizeBytes: n, MediaType: media, DeclaredType: m.MIME, Format: format,
+		Name: m.Name, Title: m.Title, Tags: m.Tags, Note: m.Note, Source: m.Source, ClientLabel: label,
+		CreatedAt: time.Now(), CapturedAt: m.CapturedAt, Preview: preview, Meta: m.Meta, BlobPath: rel,
+	}
 	x.Objects = append(x.Objects, o)
 	x.Migration.enqueue(o, m.IdempotencyKey)
 	if m.IdempotencyKey != "" {
@@ -711,7 +717,20 @@ type Page struct {
 	NextCursor string   `json:"nextCursor,omitempty"`
 }
 
+// ListLocal includes the desktop workspace in the owner's unfiltered list.
+// Gateway clients continue to opt in with the explicit record source.
+func (s *Store) ListLocal(f Filter) (Page, error) {
+	if s.workspaceSource(f.Source) {
+		f.RecordQuery, f.Query = strings.TrimSpace(f.Query), ""
+	}
+	return s.list(f, s.Workspace != nil && f.Source == "" && f.Scope == "")
+}
+
 func (s *Store) List(f Filter) (Page, error) {
+	return s.list(f, false)
+}
+
+func (s *Store) list(f Filter, includePrivate bool) (Page, error) {
 	p := Page{OK: true, Items: []Object{}}
 	if f.Limit == 0 {
 		f.Limit = 100
@@ -741,7 +760,7 @@ func (s *Store) List(f Filter) (Page, error) {
 	var x index
 	var root *os.Root
 	var aliases map[string]string
-	workspace := s.workspaceSource(f.Source)
+	workspace := includePrivate || s.workspaceSource(f.Source)
 	stable := workspace && s.Workspace.Identity != ""
 	logicalID := func(id string) string {
 		if old := aliases[id]; old != "" {
@@ -750,7 +769,7 @@ func (s *Store) List(f Filter) (Page, error) {
 		return id
 	}
 	if workspace {
-		root, x.Objects, aliases, e = s.recordSnapshot()
+		root, x.Objects, aliases, e = s.recordSnapshot(includePrivate)
 		if root != nil {
 			defer root.Close()
 		}
@@ -830,7 +849,9 @@ func (s *Store) List(f Filter) (Page, error) {
 				text += "\n" + *o.Preview
 			}
 			if !strings.Contains(strings.ToLower(text), strings.ToLower(f.Query)) {
-				continue
+				if root == nil || o.BlobPath != "" || !recordName.MatchString(o.Name) || !previewContains(root, o.Name, f.Query) {
+					continue
+				}
 			}
 		}
 		if recordSearch != nil {
