@@ -459,8 +459,13 @@ jobs:
           📥 macOS / Linux（固定本次版本）：
           curl -fsSL ${BASE_URL}/install.sh | sh -s -- --version ${VERSION} --force
 
-          📥 无影 / Claude（固定本次测试版本）：
-          curl -fsSL ${BASE_URL}/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env test --force
+          📥 无影 / Claude · C 端（个人版）
+          curl -fsSL ${BASE_URL}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env test --edition personal --force
+
+          📥 无影 / Claude · B 端（含企业分享和知识库）
+          curl -fsSL ${BASE_URL}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env test --edition enterprise --force
+
+          旧版 B 端首次升级请使用上面的 B 端命令。未指定 --edition 时沿用已保存的选择，未配置过则默认安装 C 端 Skill。
 
           📥 Windows PowerShell：
           & ([scriptblock]::Create((irm '${BASE_URL}/install.ps1'))) -Version ${VERSION} -Force

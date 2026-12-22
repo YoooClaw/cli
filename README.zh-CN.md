@@ -105,6 +105,8 @@ curl -fsSL https://artifact.yoooclaw.com/cli/install-wuying.sh \
   | sh -s -- --skill codex --env development --force
 ```
 
+无影和通用安装脚本都支持在 `--skill claude` 或 `--skill codex` 后加 `--edition enterprise`。**旧版 B 端首次升级必须显式指定**。未保存选择时默认安装 C 端 Skill。后续升级省略 `--edition` 即沿用上次选择，`--env` 只决定云端环境。
+
 当前 CLI 的 `--skill` 支持 `claude`、`codex`；该参数直接传给 CLI 的 Skill adapter，未来加入 DeepSeek Harness 等宿主后安装脚本无需改变。`--env` 支持 `development`、`test`、`production`，默认读取 `PHONE_NOTIFICATIONS_ENV`，未设置时使用 `production`，并持久化到 profile 配置供 systemd 服务使用。live 脚本默认安装发布它的同版本 CLI——由于预发布版不会覆盖 live 脚本和 `latest` 标记，默认装到的一定是正式版；也可显式传 `--version`（安装 beta 的唯一途径）、`--dir`、`--profile` 与 `--modify-path`。脚本不会打印 API key，并通过 stdin 写入权限为 `0600` 的共享凭据文件；建议像示例一样引用环境变量，避免在 shell 历史中留下明文。
 
 > `yc update check`（兼容入口 `yc update self`）检查当前账号在灰度平台有资格更新的版本；`yc update install` 交给后台安装进程执行。需要 API Key。
@@ -147,12 +149,17 @@ yoooclaw skills install
 [内置 Skill](skills/) 随 CLI 一起发布。安装 CLI 后，先查看当前版本提供的 Skill，再为使用的 Agent 运行对应的安装命令。
 
 ```sh
-yoooclaw skills list
-yoooclaw skills install --agent codex    # Codex
-yoooclaw skills install --agent claude   # Claude Code
+yoooclaw skills list --agent claude
+yoooclaw skills list --edition enterprise                     # 预览 B 端，不修改配置
+yoooclaw skills install --agent codex                         # 首次默认 C 端
+yoooclaw skills install --agent claude --edition enterprise --force  # 选择 B 端
+yoooclaw skills install --agent claude --force                # 沿用 B 端
+yoooclaw skills install --agent claude --edition personal --force    # 切回 C 端
 ```
 
-运行 `yoooclaw skills targets` 可查看安装目录。升级 CLI 后，为同一 Agent 重新运行安装命令并加上 `--force`，再重启 Agent 会话。
+使用 `yoooclaw skills targets` 查看安装目录。每个目录的 `.yoooclaw-skills.json` 独立保存选择。无配置的旧安装按 C 端处理，即使原来已安装过企业 Skill。B 端额外安装 `yoooclaw-share` 和 `yoooclaw-knowledge`。切回 C 端会移除 CLI 管理的这两个 Skill。两端共用其他 Skill、CLI 命令和 RPC。
+
+OTA 刷新 Claude Skill 时沿用已保存的选择。手动升级后可对原安装目录重新运行安装命令并加 `--force`，再重启 Agent 会话。
 
 | Skill                           | 说明 |
 | ------------------------------- | ---- |

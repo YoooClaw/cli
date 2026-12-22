@@ -108,6 +108,8 @@ curl -fsSL https://artifact.yoooclaw.com/cli/install-wuying.sh \
   | sh -s -- --api-key "$YOOOCLAW_API_KEY" --skill codex --env development --force
 ```
 
+With either shell installer, add `--edition enterprise` to `--skill claude` or `--skill codex` for enterprise Skills. **Use this flag on the first upgrade from a release without edition settings.** The default is personal until a choice is saved. Later upgrades reuse that choice when you omit the flag. `--env` selects the cloud environment independently.
+
 Current CLI releases accept `claude` and `codex` for `--skill`. The value is passed directly to the CLI Skill adapter, so the installer will not need a workflow change when a DeepSeek Harness adapter is added. `--env` accepts `development`, `test`, or `production`; it defaults to `PHONE_NOTIFICATIONS_ENV`, then `production`, and is persisted in the profile for systemd-launched daemons. The live script installs the CLI release that shipped it by default — always a stable one, since prereleases never overwrite the live scripts or the `latest` marker — and also accepts `--version` (the only way to install a prerelease), `--dir`, `--profile`, and `--modify-path`. It never prints the API key and writes it through stdin to the shared `0600` credentials file; reference an environment variable as above to keep the plaintext value out of shell history.
 
 > `yc update check` checks account eligibility and schedules an offered update in the running standalone daemon, no earlier than ten minutes later. `yc update check --check-only` and `yc update self` only query eligibility. `yc update install` starts a detached installer. An API key is required.
@@ -150,12 +152,17 @@ yoooclaw skills install
 The CLI ships with [built-in Skills](skills/). After installing the CLI, list the Skills in your version and run the install command for the agent you use.
 
 ```sh
-yoooclaw skills list
-yoooclaw skills install --agent codex    # Codex
-yoooclaw skills install --agent claude   # Claude Code
+yoooclaw skills list --agent claude
+yoooclaw skills list --edition enterprise                     # Preview without saving
+yoooclaw skills install --agent codex                         # Personal on first install
+yoooclaw skills install --agent claude --edition enterprise --force
+yoooclaw skills install --agent claude --force                # Keep enterprise
+yoooclaw skills install --agent claude --edition personal --force
 ```
 
-Use `yoooclaw skills targets` to see the installation directories. After upgrading the CLI, rerun the install command for the same agent with `--force`, then restart the agent session.
+Use `yoooclaw skills targets` to see the installation directories. Each directory keeps its own choice in `.yoooclaw-skills.json`. Older installations without this file default to personal even if they include enterprise Skills. Enterprise adds `yoooclaw-share` and `yoooclaw-knowledge`. Choosing personal removes CLI-managed copies of these two Skills. Both editions share the remaining Skills, CLI commands and RPC methods.
+
+OTA refreshes Claude Skills using the saved edition. After a manual upgrade, rerun the install command for the same target with `--force`, then restart the agent session.
 
 | Skill                           | Description |
 | ------------------------------- | ----------- |

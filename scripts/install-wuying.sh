@@ -11,6 +11,7 @@
 #                    (for example DeepSeek Harness) work without changing this script.
 #
 # Optional options:
+#   --edition <name> Skill set: personal or enterprise (defaults to saved choice, then personal).
 #   --api-key <key>  Write a new account API key; omitted preserves existing credentials.
 #   --version <v>    Install a specific CLI version (default: this script's release,
 #                    which is always a stable one). Prereleases are only
@@ -37,6 +38,7 @@ RELEASE_VERSION="__YOOOCLAW_CLI_RELEASE_VERSION__"
 
 API_KEY=""
 SKILL_AGENT=""
+SKILL_EDITION=""
 VERSION=""
 INSTALL_DIR=""
 PROFILE="default"
@@ -57,6 +59,10 @@ while [ $# -gt 0 ]; do
     --api-key)
       API_KEY="${2:?--api-key requires a value}"
       [ -n "$(printf '%s' "$API_KEY" | tr -d '[:space:]')" ] || err "--api-key cannot be empty"
+      shift 2 ;;
+    --edition)
+      SKILL_EDITION="${2:?--edition requires a value}"
+      case "$SKILL_EDITION" in personal|enterprise) ;; *) err "--edition must be personal or enterprise" ;; esac
       shift 2 ;;
     --skill) SKILL_AGENT="${2:?--skill requires a value}"; shift 2 ;;
     --version) VERSION="${2:?--version requires a value}"; shift 2 ;;
@@ -271,13 +277,11 @@ if ! key_check=$(yc --format json lightrule list 2>&1); then
 fi
 
 info "Installing skills for ${SKILL_AGENT}…"
-skill_args=""
-[ "$FORCE" -eq 1 ] && skill_args="--force"
-if [ -n "$skill_args" ]; then
-  yc skills install --agent "$SKILL_AGENT" --force
-else
-  yc skills install --agent "$SKILL_AGENT"
-fi
+set -- skills install --agent "$SKILL_AGENT"
+[ "$FORCE" -eq 0 ] || set -- "$@" --force
+# Absence must reach the CLI unchanged so upgrades reuse the saved edition.
+[ -z "$SKILL_EDITION" ] || set -- "$@" --edition "$SKILL_EDITION"
+yc "$@"
 
 # Agent shells may inherit a PATH without ~/.local/bin and do not necessarily
 # read shell profiles. Keep the host's installed Skills self-contained instead

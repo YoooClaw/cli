@@ -460,7 +460,13 @@ case "$*" in
 esac
 `)
 
-			cmd := exec.Command("sh", mustAbs(t, "install.sh"), "--dir", installDir, "--force", "--skill", "claude")
+			args := []string{mustAbs(t, "install.sh"), "--dir", installDir, "--force", "--skill", "claude"}
+			skillCommand := "new:skills install --agent claude --force"
+			if platform == "Linux" {
+				args = append(args, "--edition", "enterprise")
+				skillCommand += " --edition enterprise"
+			}
+			cmd := exec.Command("sh", args...)
 			mockOS, mockBus := platform, "available"
 			if platform == "Linux-no-bus" {
 				mockOS, mockBus = "Linux", "unavailable"
@@ -503,7 +509,7 @@ esac
 				"old:--profile default daemon stop",
 				"new:--profile default daemon autostart enable",
 				"new:daemon autostart migrate --format json",
-				"new:skills install --agent claude --force",
+				skillCommand + "\n",
 			} {
 				if !strings.Contains(logText, want) {
 					t.Fatalf("update did not preserve CLI owner (%q missing):\n%s", want, logText)
