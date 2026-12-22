@@ -393,7 +393,7 @@ func TestResolveTargetAutoMultiple(t *testing.T) {
 func TestInstall(t *testing.T) {
 	t.Parallel()
 	target := filepath.Join(t.TempDir(), "skills")
-	results, installed, err := Install(target, false)
+	results, installed, err := Install(target, false, Personal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +410,7 @@ func TestInstall(t *testing.T) {
 	}
 
 	// 再次安装：全部 skipped
-	results2, _, err := Install(target, false)
+	results2, _, err := Install(target, false, Personal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,7 @@ func TestInstall(t *testing.T) {
 	}
 
 	// force：重新安装
-	results3, _, err := Install(target, true)
+	results3, _, err := Install(target, true, Personal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +435,7 @@ func TestInstall(t *testing.T) {
 func TestInstallMediaSkillIncludesScripts(t *testing.T) {
 	t.Parallel()
 	target := t.TempDir()
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{
@@ -483,7 +483,7 @@ func TestInstallRemovesDeprecatedBundledSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results, _, err := Install(target, false)
+	results, _, err := Install(target, false, Personal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func TestInstallRemovesDeprecatedBundledSkills(t *testing.T) {
 
 func TestInstallWritesAbsoluteSkillDirIntoMediaHook(t *testing.T) {
 	target := filepath.Join(t.TempDir(), `agent "skills" it's`)
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	settings := filepath.Join(t.TempDir(), "settings.json")
@@ -566,7 +566,7 @@ func TestForceInstallPreservesWuyingCommand(t *testing.T) {
 	if err != nil || len(bundled) == 0 {
 		t.Fatal(err)
 	}
-	if _, _, err := Install(target, true); err != nil {
+	if _, _, err := Install(target, true, Personal); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(target, bundled[0].Name, "SKILL.md")
@@ -574,7 +574,7 @@ func TestForceInstallPreservesWuyingCommand(t *testing.T) {
 	if err := os.WriteFile(path, []byte("old content\n"+block), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Install(target, true); err != nil {
+	if _, _, err := Install(target, true, Personal); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
@@ -588,7 +588,7 @@ func TestForceInstallPreservesWuyingCommand(t *testing.T) {
 
 func TestTransferFamiliarityReferenceInstalled(t *testing.T) {
 	target := t.TempDir()
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	p := filepath.Join(target, "yoooclaw-data-transfer", "references", "familiarize.md")
@@ -615,7 +615,7 @@ func TestMemoryRenamePreservesBindingAndRemovesOldRouter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(legacy, "SKILL.md"), []byte("old\n"+block), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
@@ -624,5 +624,31 @@ func TestMemoryRenamePreservesBindingAndRemovesOldRouter(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(target, "yoooclaw-context-to-memory", "SKILL.md"))
 	if err != nil || strings.Count(string(raw), block) != 1 {
 		t.Fatal("missing bound command", err)
+	}
+}
+
+func TestPersonalPreservesUnmanagedFiles(t *testing.T) {
+	t.Parallel()
+	target := t.TempDir()
+	if _, _, err := Install(target, true, Enterprise); err != nil {
+		t.Fatal(err)
+	}
+	custom := filepath.Join(target, "yoooclaw-knowledge", "SKILL.md")
+	extra := filepath.Join(target, "yoooclaw-share", "references", "notes.md")
+	for _, path := range []string{custom, extra} {
+		if err := os.WriteFile(path, []byte("private notes"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := Install(target, true, Personal); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{custom, extra} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != "private notes" {
+			t.Fatal(path, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(target, "yoooclaw-share", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatalf("share skill still active: %v", err)
 	}
 }

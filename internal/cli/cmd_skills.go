@@ -2,6 +2,7 @@ package cli
 
 import (
 	"github.com/YoooClaw/cli/internal/clictx"
+	"github.com/YoooClaw/cli/internal/errs"
 	"github.com/YoooClaw/cli/internal/skills"
 	"github.com/spf13/cobra"
 )
@@ -12,8 +13,11 @@ func newSkillsCmd() *cobra.Command {
 	listCmd := &cobra.Command{Use: "list", Short: "List bundled skills and their trigger descriptions", Args: cobra.NoArgs, RunE: run(skillsList)}
 	targetsCmd := &cobra.Command{Use: "targets", Short: "List supported skill directories and detected agents", Args: cobra.NoArgs, RunE: run(skillsTargets)}
 	installCmd := &cobra.Command{Use: "install", Short: "Install bundled skills into the agent's skills directory (auto-detect by default)", Args: cobra.NoArgs, RunE: run(skillsInstall)}
-	installCmd.Flags().String("agent", "auto", "Target agent: auto|claude|codex|custom")
-	installCmd.Flags().String("target", "", "Target directory (overrides automatic detection)")
+	for _, cmd := range []*cobra.Command{listCmd, installCmd} {
+		cmd.Flags().String("agent", "auto", "Target agent: auto|claude|codex|custom")
+		cmd.Flags().String("target", "", "Target directory (overrides automatic detection)")
+		cmd.Flags().String("edition", "", "Skill set: personal or enterprise (default: saved choice, otherwise personal)")
+	}
 	installCmd.Flags().Bool("copy", false, "Copy files (bundled resources are always copied)")
 	installCmd.Flags().Bool("force", false, "Replace existing skills with the same name")
 
@@ -29,17 +33,37 @@ func newSkillsCmd() *cobra.Command {
 	return c
 }
 
-func skillsList(_ *clictx.Context, _ *cobra.Command, _ []string) (any, error) {
+func skillEdition(cmd *cobra.Command, target string) (skills.Edition, error) {
+	requested := flagStr(cmd, "edition")
+	if cmd.Flags().Changed("edition") && requested == "" {
+		return "", errs.New(errs.CodeInvalidArgument, "--edition must be personal or enterprise")
+	}
+	return skills.ResolveEdition(target, requested)
+}
+
+func skillsList(_ *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
+	// A catalog preview also works before the user has installed an agent.
+	sel, err := skills.ResolveTarget(flagStr(cmd, "agent"), flagStr(cmd, "target"))
+	if err != nil && (cmd.Flags().Changed("agent") || cmd.Flags().Changed("target")) {
+		return nil, err
+	}
+	edition, err := skillEdition(cmd, sel.Target)
+	if err != nil {
+		return nil, err
+	}
 	list, err := skills.List()
 	if err != nil {
 		return nil, err
 	}
 	items := make([]any, 0, len(list))
 	for _, s := range list {
+		if !edition.Includes(s.Name) {
+			continue
+		}
 		items = append(items, map[string]any{"name": s.Name, "title": s.Title, "description": s.Description})
 	}
 	return map[string]any{
-		"ok": true, "count": len(list), "skills": items,
+		"ok": true, "edition": edition, "count": len(items), "skills": items,
 		"hint": "Run yoooclaw skills targets, then yoooclaw skills install --agent <agent>",
 	}, nil
 }
@@ -64,7 +88,11 @@ func skillsInstall(_ *clictx.Context, cmd *cobra.Command, _ []string) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	results, installed, err := skills.Install(sel.Target, flagBool(cmd, "force"))
+	edition, err := skillEdition(cmd, sel.Target)
+	if err != nil {
+		return nil, err
+	}
+	results, installed, err := skills.Install(sel.Target, flagBool(cmd, "force"), edition)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +122,7 @@ func skillsInstall(_ *clictx.Context, cmd *cobra.Command, _ []string) (any, erro
 		hint = "Restart the agent session to discover the skills. Rerun this command after CLI upgrades"
 	}
 	return map[string]any{
-		"ok": true, "agent": sel.Agent, "agentLabel": sel.AgentLabel, "target": sel.Target,
+		"ok": true, "edition": edition, "agent": sel.Agent, "agentLabel": sel.AgentLabel, "target": sel.Target,
 		"targetSource": sel.Source, "mode": "copy", "installed": installed,
 		"removed": removed, "skipped": skipped, "results": resultsAny, "hint": hint,
 	}, nil

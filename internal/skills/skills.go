@@ -266,7 +266,10 @@ var deprecatedBundledSkills = []struct{ name, replacement string }{
 // Install 把内嵌 Skill 复制到 target；force 时覆盖已存在目录。
 //
 // 与 TS 版不同：内嵌资源无法软链回源，故一律复制；升级 CLI 后需重跑本命令刷新。
-func Install(target string, force bool) ([]InstallResult, []string, error) {
+func Install(target string, force bool, edition Edition) ([]InstallResult, []string, error) {
+	if edition != Personal && edition != Enterprise {
+		return nil, nil, errs.New(errs.CodeInvalidArgument, "--edition must be personal or enterprise")
+	}
 	skills, err := List()
 	if err != nil {
 		return nil, nil, err
@@ -297,6 +300,21 @@ func Install(target string, force bool) ([]InstallResult, []string, error) {
 	}
 	for _, s := range skills {
 		dest := filepath.Join(target, s.Name)
+		if !edition.Includes(s.Name) {
+			if !fsutil.Exists(dest) {
+				continue
+			}
+			removed, err := retireEnterpriseSkill(dest, s.Name)
+			if err != nil {
+				return nil, nil, err
+			}
+			if removed {
+				results = append(results, InstallResult{Name: s.Name, Status: "removed", Reason: "Enterprise skill excluded from personal edition", Dest: dest})
+			} else {
+				results = append(results, InstallResult{Name: s.Name, Status: "skipped", Reason: "Unrecognized skill directory left unchanged", Dest: dest})
+			}
+			continue
+		}
 		var commandBlock []byte
 		if s.Name == "yoooclaw-context-to-memory" {
 			commandBlock = legacyCommand
@@ -342,6 +360,9 @@ func Install(target string, force bool) ([]InstallResult, []string, error) {
 			return nil, nil, err
 		}
 		results = append(results, InstallResult{Name: "yoooclaw-notification-to-memory", Status: "removed", Reason: "renamed to yoooclaw-context-to-memory", Dest: legacyMemory})
+	}
+	if err := fsutil.WriteJSON(filepath.Join(target, editionFile), installation{Edition: edition}, fsutil.SecretFileMode); err != nil {
+		return nil, nil, err
 	}
 	return results, installed, nil
 }

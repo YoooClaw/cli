@@ -13,6 +13,7 @@
 #   --activate      Transfer Relay ownership to the CLI after installation
 #   --hermes-profile <name>  Select the Hermes profile for plugin deactivation
 #   --skill <agent> Install bundled skills for this host, e.g. claude or codex
+#   --edition <name> Skill set: personal or enterprise (defaults to saved choice, then personal).
 #   --modify-path   Add installation directory to shell configuration
 #   --no-modify-path Leave shell configuration unchanged (default)
 #
@@ -40,6 +41,7 @@ MODIFY_PATH=0
 ACTIVATE_OWNER=0
 HERMES_PROFILE=""
 SKILL_AGENT=""
+SKILL_EDITION=""
 STOPPED_PROFILES=""
 OLD_CLI=""
 HANDOFF_PENDING=0
@@ -60,6 +62,10 @@ while [ $# -gt 0 ]; do
     --force)   FORCE=1; shift ;;
     --activate) ACTIVATE_OWNER=1; shift ;;
     --hermes-profile) HERMES_PROFILE="${2:?--hermes-profile requires a value}"; shift 2 ;;
+    --edition)
+      SKILL_EDITION="${2:?--edition requires a value}"
+      case "$SKILL_EDITION" in personal|enterprise) ;; *) err "--edition must be personal or enterprise" ;; esac
+      shift 2 ;;
     --skill)   SKILL_AGENT="${2:?--skill requires a value}"; shift 2 ;;
     --modify-path) MODIFY_PATH=1; shift ;;
     --no-modify-path) MODIFY_PATH=0; shift ;;
@@ -73,6 +79,10 @@ done
 
 if [ -n "$SKILL_AGENT" ] && [ -z "$(printf '%s' "$SKILL_AGENT" | tr -d '[:space:]')" ]; then
   err "--skill requires an agent such as claude or codex"
+fi
+
+if [ -n "$SKILL_EDITION" ] && [ -z "$SKILL_AGENT" ]; then
+  err "--edition requires --skill <agent>"
 fi
 
 # ---------- detect platform ----------
@@ -482,11 +492,8 @@ if [ -n "$STOPPED_PROFILES" ] || [ "$ACTIVATE_OWNER" -eq 1 ]; then report_update
 REPORT_CONTEXT=""
 if [ -n "$SKILL_AGENT" ]; then
   info "Installing skills for ${SKILL_AGENT}…"
-  if [ "$FORCE" -eq 1 ]; then
-    "$TARGET" skills install --agent "$SKILL_AGENT" --force \
-      || err "CLI installed but skill installation failed. Run yoooclaw skills install --agent $SKILL_AGENT --force"
-  else
-    "$TARGET" skills install --agent "$SKILL_AGENT" \
-      || err "CLI installed but skill installation failed. Run yoooclaw skills install --agent $SKILL_AGENT"
-  fi
+  set -- skills install --agent "$SKILL_AGENT"
+  [ "$FORCE" -eq 0 ] || set -- "$@" --force
+  [ -z "$SKILL_EDITION" ] || set -- "$@" --edition "$SKILL_EDITION"
+  "$TARGET" "$@" || err "CLI installed but skill installation failed. Run yoooclaw $*"
 fi

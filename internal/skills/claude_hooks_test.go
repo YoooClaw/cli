@@ -11,7 +11,7 @@ import (
 func TestClaudeHooksMergeReinstallRemove(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "skills")
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "settings.json")
@@ -71,7 +71,7 @@ func TestClaudeHooksFreshIndependentHomes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), name, ".claude")
 			target := filepath.Join(root, "skills")
-			if _, _, err := Install(target, false); err != nil {
+			if _, _, err := Install(target, false, Personal); err != nil {
 				t.Fatal(err)
 			}
 			settings := filepath.Join(root, "settings.json")

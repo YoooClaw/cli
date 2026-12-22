@@ -45,19 +45,33 @@ def verify(binary, root):
             assert error["message"] == message, args
 
     target = root / "skills"
-    result = json.loads(run(["skills", "install", "--agent", "custom", "--target", str(target), "--format", "json"]))
-    assert result["ok"]
+    bundled = {p.name for p in (Path(__file__).resolve().parents[1] / "skills").iterdir()
+               if (p / "SKILL.md").is_file()}
+    enterprise_only = {"yoooclaw-knowledge", "yoooclaw-share"}
+    personal = bundled - enterprise_only
+
+    def install(edition, *args):
+        result = json.loads(run(["skills", "install", "--target", str(target), "--format", "json", *args]))
+        assert result["ok"] and result["edition"] == edition, result
+        listing = json.loads(run(["skills", "list", "--target", str(target), "--format", "json"]))
+        expected = bundled if edition == "enterprise" else personal
+        assert listing["edition"] == edition and {s["name"] for s in listing["skills"]} == expected
+        assert {doc.parent.name for doc in target.glob("*/SKILL.md")} == expected
+
+    install("personal")
+    shared = {name: (target / name / "SKILL.md").read_bytes() for name in personal}
+    install("enterprise", "--edition", "enterprise")
+    install("enterprise", "--force")  # OTA refresh omits the edition.
+    assert all((target / name / "SKILL.md").read_bytes() == content for name, content in shared.items())
     docs = list(target.glob("*/SKILL.md"))
-    expected = {p.name for p in (Path(__file__).resolve().parents[1] / "skills").iterdir()
-                if (p / "SKILL.md").is_file()}
-    assert {doc.parent.name for doc in docs} == expected
-    assert {"yoooclaw-knowledge", "yoooclaw-share"} <= expected
     for doc in docs:
         text = doc.read_text(encoding="utf-8")
         description = text.split("---", 2)[1]
         assert "Examples include" in description and re.search(r"[\u3400-\u9fff]", description), doc
         assert "yoooclaw language get --format json" in text, doc
         assert "## Output language" in text and "replyLanguage" in text, doc
+    install("personal", "--edition", "personal")
+    install("personal", "--force")
     print(f"Verified {count} command help pages and {len(docs)} installed skills.")
 
 
