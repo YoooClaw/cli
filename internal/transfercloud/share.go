@@ -36,6 +36,7 @@ type Targets struct {
 }
 
 type ShareRequest struct {
+	ExpectedSHA256 string `json:"-"` // Optional digest of the selected Context record.
 	Targets
 	RequestID string `json:"request_id"`
 	Name      string `json:"name"`
@@ -119,12 +120,21 @@ func (c *ShareClient) post(ctx context.Context, path string, body, out any) erro
 	case 401:
 		return ShareError("AUTH_REQUIRED")
 	case 403:
+		var reason struct {
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&reason) == nil && reason.Code == "member_sharing_off" {
+			return ShareError("MEMBER_SHARING_OFF")
+		}
 		return ShareError("FORBIDDEN")
 	case 404, 409:
 		if strings.HasSuffix(path, "/refresh") {
 			return errShareRefreshStopped
 		}
 		if res.StatusCode == http.StatusNotFound {
+			if strings.HasSuffix(path, "/reshare") {
+				return ShareError("RESHARE_UNAVAILABLE")
+			}
 			if path == "/share-tasks" {
 				return ShareError("METHOD_NOT_FOUND")
 			}
@@ -154,7 +164,7 @@ func (c *ShareClient) ShareSummary(ctx context.Context, rid, title, text string,
 		Content   string `json:"content"`
 	}{Targets: to, RequestID: rid, Kind: "share", Source: "cli", Title: strings.TrimSpace(title), Content: text}
 	err := c.post(ctx, "/assets", body, &out)
-	if err == nil && (out.RequestID != rid || out.ID == "" || out.Created == "") {
+	if err == nil && (out.RequestID != rid || !uploadID.MatchString(out.ID) || out.Created == "") {
 		err = unknown
 	}
 	return out, err
@@ -228,6 +238,9 @@ func (c *ShareClient) sendFile(ctx context.Context, in ShareRequest, a Accepted,
 	}
 	after, err := f.Stat()
 	if err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		return invalid
+	}
+	if in.ExpectedSHA256 != "" && hex.EncodeToString(sum.Sum(nil)) != in.ExpectedSHA256 {
 		return invalid
 	}
 	mac := hmac.New(sha256.New, secret.Sum(nil))

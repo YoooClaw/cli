@@ -129,13 +129,13 @@ func TestShareSkillScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, description := parseSkillMeta(string(body))
-	for _, trigger := range []string{"全组织", "收到", "发出", "根据分享内容"} {
+	for _, trigger := range []string{"全组织", "收到", "发出", "根据分享内容", "分享给", "转发给"} {
 		if !strings.Contains(description, trigger) {
 			t.Errorf("missing share trigger %q", trigger)
 		}
 	}
 	for _, flag := range []string{
-		"share count --scope received --category file --date today", "--category text",
+		"references/send.md", "share count --scope received --category file --date today", "--category text",
 		"overview --date today", "--count-only", "received", "sent", "others",
 		"--scope organization", "--scope received", "--scope public",
 		"`id` as `<assetId>`", "`get <assetId>` to read `content`", "`download <assetId>`", "`path`",

@@ -12,7 +12,7 @@ import (
 )
 
 func newShareCmd() *cobra.Command {
-	root := &cobra.Command{Use: "share", Short: "Browse enterprise shares, read text and download files (no daemon required)"}
+	root := &cobra.Command{Use: "share", Short: "Find, send and forward enterprise shares"}
 	for _, spec := range []struct{ use, short string }{
 		{"overview", "Group shares by received, sent and other shares visible to administrators"},
 		{"list", "List matching shares, newest first"},
@@ -58,6 +58,7 @@ func newShareCmd() *cobra.Command {
 		}
 		root.AddCommand(cmd)
 	}
+	addShareWrites(root)
 	return root
 }
 

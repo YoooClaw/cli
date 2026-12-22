@@ -276,3 +276,21 @@ func TestSummaryFailedOrMismatchedReceipt(t *testing.T) {
 		}
 	}
 }
+
+func TestShareChangedContextFileDoesNotSubmitBytes(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err = f.WriteString("new"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	c := shareServer(t, func(w http.ResponseWriter, r *http.Request) { t.Fatal("unexpected call", r.URL.Path) })
+	if err := c.sendFile(t.Context(), ShareRequest{Size: 3, Name: "test.txt", ExpectedSHA256: strings.Repeat("0", 64)}, Accepted{}, f); err != invalid {
+		t.Fatal(err)
+	}
+}
