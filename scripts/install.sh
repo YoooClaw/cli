@@ -13,7 +13,7 @@
 #   --activate      Transfer Relay ownership to the CLI after installation
 #   --hermes-profile <name>  Select the Hermes profile for plugin deactivation
 #   --skill <agent> Install bundled skills for this host, e.g. claude or codex
-#   --edition <name> Skill set: personal or enterprise (defaults to saved choice, then personal).
+#   --edition <name> Skill set: personal or enterprise. Defaults to personal on first install and keeps the current edition on upgrade.
 #   --modify-path   Add installation directory to shell configuration
 #   --no-modify-path Leave shell configuration unchanged (default)
 #

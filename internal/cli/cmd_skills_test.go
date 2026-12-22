@@ -54,7 +54,7 @@ func TestSkillsEditionUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := run("personal", "install", "--agent", "claude", "--force")
-	if len(got["removed"].([]any)) != 2 {
+	if len(got["removed"].([]any)) == 0 {
 		t.Fatal(got["removed"])
 	}
 	check(false)

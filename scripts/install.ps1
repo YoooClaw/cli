@@ -5,6 +5,9 @@
 #
 # Install with options:
 #   & ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.9.1 -Force
+#   -Skill claude or -Skill codex also installs the bundled skills.
+#   -Edition personal or -Edition enterprise selects a skill set. Omit it to
+#   keep the current edition on upgrade or use personal on first install.
 #
 # Without -Version the installer only ever resolves a stable release.
 # Prereleases must be named explicitly, e.g. -Version 0.10.0-beta.3.
@@ -33,7 +36,11 @@ param(
     [switch] $KeepNpm,
     # Primarily useful for mirrors and installer integration tests. The layout
     # must be <BaseUrl>/v<version>/{asset,checksums.txt} with a latest marker.
-    [string] $BaseUrl = ""
+    [string] $BaseUrl = "",
+    [ValidateSet("claude", "codex", "auto")]
+    [string] $Skill,
+    [ValidateSet("personal", "enterprise")]
+    [string] $Edition
 )
 
 Set-StrictMode -Version 2.0
@@ -41,6 +48,9 @@ $ErrorActionPreference = "Stop"
 
 if ($Beta) {
     throw "Specify beta versions explicitly, e.g. -Version 0.10.0-beta.3"
+}
+if ($Edition -and -not $Skill) {
+    throw "-Edition requires -Skill (claude, codex or auto)."
 }
 
 # These placeholders are rendered by tools/oss-upload during a release. The
@@ -616,6 +626,19 @@ finally {
         if (Test-Path -LiteralPath $aliasBackup) {
             Remove-Item -LiteralPath $aliasBackup -Force
         }
+    }
+}
+
+# The CLI update and daemon handoff are complete. A skill failure should
+# leave the verified binary in place and let the user retry just this step.
+if ($Skill) {
+    $skillArgs = @("skills", "install", "--agent", $Skill.ToLowerInvariant())
+    if ($Force) { $skillArgs += "--force" }
+    if ($Edition) { $skillArgs += @("--edition", $Edition.ToLowerInvariant()) }
+    Write-Info "Installing skills for $Skill..."
+    & $target @skillArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "CLI installed but skill installation failed. Run yoooclaw $($skillArgs -join ' ')"
     }
 }
 

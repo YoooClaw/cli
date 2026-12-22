@@ -286,6 +286,29 @@ jobs:
               throw "native installer did not persist its directory in the user PATH"
             }
 
+            # Exercise the same named parameters as the release notification.
+            $install = [scriptblock]::Create((irm "$baseUrl/install.ps1"))
+            $env:CODEX_HOME = Join-Path $env:RUNNER_TEMP 'installer-codex'
+            $skillDir = Join-Path $env:CODEX_HOME 'skills'
+            $manifest = Get-Content -Raw -Encoding UTF8 skills/manifest.json | ConvertFrom-Json
+            function Assert-SkillEdition([string] $expected) {
+              $state = Get-Content -Raw (Join-Path $skillDir '.yoooclaw-skills.json') | ConvertFrom-Json
+              if ($state.edition -ne $expected) { throw "Expected $expected, got $($state.edition)" }
+              $wanted = @($manifest.shared) + @($manifest.$expected)
+              $installed = @(Get-ChildItem -Directory $skillDir | Where-Object {
+                Test-Path (Join-Path $_.FullName 'SKILL.md')
+              } | Select-Object -ExpandProperty Name)
+              if (Compare-Object $wanted $installed) { throw "Unexpected skills for $expected" }
+            }
+            & $install -Version $version -Skill codex -Force
+            Assert-SkillEdition personal
+            & $install -Version $version -Skill codex -Edition enterprise -Force
+            Assert-SkillEdition enterprise
+            & $install -Version $version -Skill codex -Force
+            Assert-SkillEdition enterprise
+            & $install -Version $version -Skill codex -Edition personal -Force
+            Assert-SkillEdition personal
+
             # Windows native uninstall must not report ok until both command
             # paths have actually disappeared. This exercises deletion of the
             # currently running executable, not only an ordinary temp file.
@@ -448,6 +471,7 @@ jobs:
 
           BASE_URL="${OSS_PUBLIC_URL%/}/${OSS_PREFIX}"
           RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          WINDOWS_INSTALL_PINNED="& ([scriptblock]::Create((irm '${BASE_URL}/v${VERSION}/installer/install.ps1'))) -Version ${VERSION}"
           TEXT="🧪 @yoooclaw/cli v${VERSION} 已发布到测试环境
 
           🌿 分支：${GITHUB_REF_NAME}
@@ -459,16 +483,20 @@ jobs:
           📥 macOS / Linux（固定本次版本）：
           curl -fsSL ${BASE_URL}/install.sh | sh -s -- --version ${VERSION} --force
 
-          📥 无影 / Claude · C 端（个人版）
+          📥 无影 / Claude · 个人版
           curl -fsSL ${BASE_URL}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env test --edition personal --force
 
-          📥 无影 / Claude · B 端（含企业分享和知识库）
+          📥 无影 / Claude · 企业版
           curl -fsSL ${BASE_URL}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env test --edition enterprise --force
 
-          旧版 B 端首次升级请使用上面的 B 端命令。未指定 --edition 时沿用已保存的选择，未配置过则默认安装 C 端 Skill。
+          📥 Windows PowerShell · 仅安装 CLI
+          ${WINDOWS_INSTALL_PINNED} -Force
 
-          📥 Windows PowerShell：
-          & ([scriptblock]::Create((irm '${BASE_URL}/install.ps1'))) -Version ${VERSION} -Force
+          📥 Windows PowerShell / Claude · 个人版
+          ${WINDOWS_INSTALL_PINNED} -Skill claude -Edition personal -Force
+
+          📥 Windows PowerShell / Claude · 企业版
+          ${WINDOWS_INSTALL_PINNED} -Skill claude -Edition enterprise -Force
 
           📝 改动（${RANGE}）：
           ${CHANGES}

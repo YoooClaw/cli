@@ -45,34 +45,37 @@ def verify(binary, root):
             assert error["message"] == message, args
 
     target = root / "skills"
-    bundled = {p.name for p in (Path(__file__).resolve().parents[1] / "skills").iterdir()
-               if (p / "SKILL.md").is_file()}
-    enterprise_only = {"yoooclaw-knowledge", "yoooclaw-share"}
-    personal = bundled - enterprise_only
+    source = Path(__file__).resolve().parents[1] / "skills"
+    manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
+    shared = set(manifest["shared"])
+    bundled = {p.name for p in source.iterdir() if (p / "SKILL.md").is_file()}
+    seen = set()
 
     def install(edition, *args):
         result = json.loads(run(["skills", "install", "--target", str(target), "--format", "json", *args]))
         assert result["ok"] and result["edition"] == edition, result
         listing = json.loads(run(["skills", "list", "--target", str(target), "--format", "json"]))
-        expected = bundled if edition == "enterprise" else personal
+        expected = shared | set(manifest[edition])
         assert listing["edition"] == edition and {s["name"] for s in listing["skills"]} == expected
         assert {doc.parent.name for doc in target.glob("*/SKILL.md")} == expected
 
+        for doc in target.glob("*/SKILL.md"):
+            seen.add(doc.parent.name)
+            text = doc.read_text(encoding="utf-8")
+            description = text.split("---", 2)[1]
+            assert "Examples include" in description and re.search(r"[\u3400-\u9fff]", description), doc
+            assert "yoooclaw language get --format json" in text, doc
+            assert "## Output language" in text and "replyLanguage" in text, doc
+
     install("personal")
-    shared = {name: (target / name / "SKILL.md").read_bytes() for name in personal}
+    original = {name: (target / name / "SKILL.md").read_bytes() for name in shared}
     install("enterprise", "--edition", "enterprise")
     install("enterprise", "--force")  # OTA refresh omits the edition.
-    assert all((target / name / "SKILL.md").read_bytes() == content for name, content in shared.items())
-    docs = list(target.glob("*/SKILL.md"))
-    for doc in docs:
-        text = doc.read_text(encoding="utf-8")
-        description = text.split("---", 2)[1]
-        assert "Examples include" in description and re.search(r"[\u3400-\u9fff]", description), doc
-        assert "yoooclaw language get --format json" in text, doc
-        assert "## Output language" in text and "replyLanguage" in text, doc
+    assert all((target / name / "SKILL.md").read_bytes() == content for name, content in original.items())
     install("personal", "--edition", "personal")
     install("personal", "--force")
-    print(f"Verified {count} command help pages and {len(docs)} installed skills.")
+    assert seen == bundled, (seen, bundled)
+    print(f"Verified {count} command help pages and {len(seen)} installed skills.")
 
 
 if __name__ == "__main__":

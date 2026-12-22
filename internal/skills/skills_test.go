@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -61,21 +60,6 @@ func TestList(t *testing.T) {
 	}
 	if !sort.StringsAreSorted(names) {
 		t.Errorf("skills should be sorted: %v", names)
-	}
-	want := []string{
-		"yoooclaw-context-query",
-		"yoooclaw-context-to-memory",
-		"yoooclaw-data-transfer",
-		"yoooclaw-knowledge",
-		"yoooclaw-light",
-		"yoooclaw-media-generate",
-		"yoooclaw-share",
-		"yoooclaw-todo",
-		"yoooclaw-tunnel-debug",
-		"yoooclaw-voice-hotwords",
-	}
-	if !reflect.DeepEqual(names, want) {
-		t.Errorf("bundled skills = %v, want %v", names, want)
 	}
 }
 
@@ -562,14 +546,11 @@ func TestInstallWritesAbsoluteSkillDirIntoMediaHook(t *testing.T) {
 
 func TestForceInstallPreservesWuyingCommand(t *testing.T) {
 	target := t.TempDir()
-	bundled, err := List()
-	if err != nil || len(bundled) == 0 {
+	_, installed, err := Install(target, true, Personal)
+	if err != nil || len(installed) == 0 {
 		t.Fatal(err)
 	}
-	if _, _, err := Install(target, true, Personal); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(target, bundled[0].Name, "SKILL.md")
+	path := filepath.Join(target, installed[0], "SKILL.md")
 	block := "<!-- yoooclaw-wuying-command:start -->\n'/custom/yc' --profile 'work'\n<!-- yoooclaw-wuying-command:end -->"
 	if err := os.WriteFile(path, []byte("old content\n"+block), 0600); err != nil {
 		t.Fatal(err)

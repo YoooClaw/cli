@@ -16,7 +16,7 @@ func newSkillsCmd() *cobra.Command {
 	for _, cmd := range []*cobra.Command{listCmd, installCmd} {
 		cmd.Flags().String("agent", "auto", "Target agent: auto|claude|codex|custom")
 		cmd.Flags().String("target", "", "Target directory (overrides automatic detection)")
-		cmd.Flags().String("edition", "", "Skill set: personal or enterprise (default: saved choice, otherwise personal)")
+		cmd.Flags().String("edition", "", "Skill set: personal or enterprise. Defaults to personal on first install and keeps the current edition on upgrade")
 	}
 	installCmd.Flags().Bool("copy", false, "Copy files (bundled resources are always copied)")
 	installCmd.Flags().Bool("force", false, "Replace existing skills with the same name")
@@ -57,7 +57,7 @@ func skillsList(_ *clictx.Context, cmd *cobra.Command, _ []string) (any, error) 
 	}
 	items := make([]any, 0, len(list))
 	for _, s := range list {
-		if !edition.Includes(s.Name) {
+		if !s.AvailableIn(edition) {
 			continue
 		}
 		items = append(items, map[string]any{"name": s.Name, "title": s.Title, "description": s.Description})

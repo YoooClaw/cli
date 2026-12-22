@@ -62,6 +62,12 @@ It installs `yoooclaw.exe` / `yc.exe` under `%LOCALAPPDATA%\YoooClaw\bin` and ad
 & ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.19.0 -Force
 ```
 
+Omit `-Skill` to install only the CLI. Add `-Skill claude` or `-Skill codex` to install Skills. Without `-Edition`, a fresh installation defaults to personal and upgrades keep the current edition. Use `-Edition personal` to switch back to personal. This example installs enterprise Skills for Claude.
+
+```powershell
+& ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Skill claude -Edition enterprise -Force
+```
+
 If a legacy global npm installation is detected, the installer first verifies the new native CLI and then runs `npm uninstall -g @yoooclaw/cli`. Pass `-KeepNpm` to retain it. An npm cleanup failure never rolls back a verified native installation.
 
 Windows stores credentials in plaintext at `~/.yoooclaw/credentials.json`. `yoooclaw doctor` reports this, and the daemon supports graceful shutdown over HTTP.
@@ -108,7 +114,7 @@ curl -fsSL https://artifact.yoooclaw.com/cli/install-wuying.sh \
   | sh -s -- --api-key "$YOOOCLAW_API_KEY" --skill codex --env development --force
 ```
 
-With either shell installer, add `--edition enterprise` to `--skill claude` or `--skill codex` for enterprise Skills. **Use this flag on the first upgrade from a release without edition settings.** The default is personal until a choice is saved. Later upgrades reuse that choice when you omit the flag. `--env` selects the cloud environment independently.
+**New installations default to personal. Manual and automatic upgrades keep the current edition.** With either shell installer, add `--edition enterprise` after `--skill claude` or `--skill codex` to select enterprise, or `--edition personal` to switch back to personal.
 
 Current CLI releases accept `claude` and `codex` for `--skill`. The value is passed directly to the CLI Skill adapter, so the installer will not need a workflow change when a DeepSeek Harness adapter is added. `--env` accepts `development`, `test`, or `production`; it defaults to `PHONE_NOTIFICATIONS_ENV`, then `production`, and is persisted in the profile for systemd-launched daemons. The live script installs the CLI release that shipped it by default — always a stable one, since prereleases never overwrite the live scripts or the `latest` marker — and also accepts `--version` (the only way to install a prerelease), `--dir`, `--profile`, and `--modify-path`. It never prints the API key and writes it through stdin to the shared `0600` credentials file; reference an environment variable as above to keep the plaintext value out of shell history.
 
@@ -161,6 +167,8 @@ yoooclaw skills install --agent claude --edition personal --force
 ```
 
 Use `yoooclaw skills targets` to see the installation directories. Each directory keeps its own choice in `.yoooclaw-skills.json`. Older installations without this file default to personal even if they include enterprise Skills. Enterprise adds `yoooclaw-share` and `yoooclaw-knowledge`. Choosing personal removes CLI-managed copies of these two Skills. Both editions share the remaining Skills, CLI commands and RPC methods.
+
+When adding a Skill, list its directory name once in [skills/manifest.json](skills/manifest.json). Both editions include `shared`. Use `personal` or `enterprise` for an edition-specific Skill. CI checks for missing, duplicate and unknown entries.
 
 OTA refreshes Claude Skills using the saved edition. After a manual upgrade, rerun the install command for the same target with `--force`, then restart the agent session.
 

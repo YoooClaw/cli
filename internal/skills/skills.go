@@ -9,7 +9,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	assets "github.com/YoooClaw/cli"
@@ -20,13 +19,14 @@ import (
 const embedRoot = "skills"
 
 // The Wuying installer binds skills to a literal executable/profile, independent of PATH.
-var wuyingCommandRE = regexp.MustCompile(`(?s)<!-- yoooclaw-wuying-command:start -->.*?<!-- yoooclaw-wuying-command:end -->`)
+var wuyingCommandRE = regexp.MustCompile(`(?s)<!-- yoooclaw-wuying-command:start -->.*?<!-- yoooclaw-wuying-command:end -->(?:\r?\n)?`)
 
 // Bundled 是一个内嵌 Skill 的元数据。
 type Bundled struct {
 	Name        string `json:"name"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
+	group       string
 }
 
 var fmBlockRE = regexp.MustCompile(`(?s)^---\r?\n(.*?)\r?\n---`)
@@ -86,7 +86,16 @@ func parseSkillMeta(md string) (name, description string) {
 
 // List 列出所有内嵌 Skill（含 frontmatter 元数据），按名排序。
 func List() ([]Bundled, error) {
-	entries, err := fs.ReadDir(assets.SkillsFS, embedRoot)
+	return listBundled(assets.SkillsFS)
+}
+
+func listBundled(fsys fs.FS) ([]Bundled, error) {
+	groups, err := readGroups(fsys)
+	if err != nil {
+		return nil, err
+	}
+	// fs.ReadDir returns entries sorted by name.
+	entries, err := fs.ReadDir(fsys, embedRoot)
 	if err != nil {
 		return nil, errs.New(errs.CodeNotFound, "Bundled skills resource missing")
 	}
@@ -96,18 +105,25 @@ func List() ([]Bundled, error) {
 			continue
 		}
 		mdPath := embedRoot + "/" + e.Name() + "/SKILL.md"
-		raw, err := fs.ReadFile(assets.SkillsFS, mdPath)
+		raw, err := fs.ReadFile(fsys, mdPath)
 		if err != nil {
-			continue
+			return nil, err
 		}
+		group, ok := groups[e.Name()]
+		if !ok {
+			return nil, errs.New(errs.CodeConfigInvalid, manifestPath+": unclassified skill "+e.Name())
+		}
+		delete(groups, e.Name())
 		name, desc := parseSkillMeta(string(raw))
 		title := name
 		if title == "" {
 			title = e.Name()
 		}
-		out = append(out, Bundled{Name: e.Name(), Title: title, Description: desc})
+		out = append(out, Bundled{Name: e.Name(), Title: title, Description: desc, group: group})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	for name := range groups {
+		return nil, errs.New(errs.CodeConfigInvalid, manifestPath+": unknown skill "+name)
+	}
 	return out, nil
 }
 
@@ -300,16 +316,16 @@ func Install(target string, force bool, edition Edition) ([]InstallResult, []str
 	}
 	for _, s := range skills {
 		dest := filepath.Join(target, s.Name)
-		if !edition.Includes(s.Name) {
+		if !s.AvailableIn(edition) {
 			if !fsutil.Exists(dest) {
 				continue
 			}
-			removed, err := retireEnterpriseSkill(dest, s.Name)
+			removed, err := retireExcludedSkill(dest, s.Name)
 			if err != nil {
 				return nil, nil, err
 			}
 			if removed {
-				results = append(results, InstallResult{Name: s.Name, Status: "removed", Reason: "Enterprise skill excluded from personal edition", Dest: dest})
+				results = append(results, InstallResult{Name: s.Name, Status: "removed", Reason: "Skill excluded from " + string(edition) + " edition", Dest: dest})
 			} else {
 				results = append(results, InstallResult{Name: s.Name, Status: "skipped", Reason: "Unrecognized skill directory left unchanged", Dest: dest})
 			}

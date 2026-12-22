@@ -11,7 +11,7 @@
 #                    (for example DeepSeek Harness) work without changing this script.
 #
 # Optional options:
-#   --edition <name> Skill set: personal or enterprise (defaults to saved choice, then personal).
+#   --edition <name> Skill set: personal or enterprise. Defaults to personal on first install and keeps the current edition on upgrade.
 #   --api-key <key>  Write a new account API key; omitted preserves existing credentials.
 #   --version <v>    Install a specific CLI version (default: this script's release,
 #                    which is always a stable one). Prereleases are only
