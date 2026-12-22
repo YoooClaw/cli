@@ -24,17 +24,24 @@ func addShareWrites(root *cobra.Command) {
 	targets.Flags().Int("page", 1, "Page number (20 members per page)")
 	send := &cobra.Command{Use: "send", Short: "Share one upload, artifact, recording summary or text. Administrators can review every share", Args: cobra.NoArgs, RunE: run(shareWrite)}
 	f := send.Flags()
+	f.String("file-name", "", "Exact uploaded file name in Context, including extension")
 	f.String("data-id", "", "File ID from data list --source harness-records")
 	f.String("sha256", "", "Verify the selected upload against the SHA-256 from data list")
+	_ = f.MarkHidden("sha256") // Compatibility for scripts pinning a data ID.
 	f.String("artifact", "", "Path under the configured artifact directory, starting with / and omitting /home/admin")
+	f.String("recording-name", "", "Exact recording title or name (searches phone and desktop)")
 	f.String("recording-id", "", "Recording ID for an existing summary")
 	f.String("source-type", "", "Recording source: mobile_app or capture_app")
 	f.Bool("text-stdin", false, "Read the exact UTF-8 text to share from stdin (up to 1 MiB)")
 	f.String("title", "", "Optional title for stdin text")
-	reshare := &cobra.Command{Use: "reshare <assetId>", Short: "Forward an enterprise share you received without downloading it", Args: cobra.ExactArgs(1), RunE: run(shareWrite)}
+	reshare := &cobra.Command{Use: "reshare [assetId]", Short: "Forward an enterprise share you received without downloading it", Args: cobra.MaximumNArgs(1), RunE: run(shareWrite)}
+	reshare.Flags().String("title", "", "Exact title of a received share, instead of an asset ID")
+	reshare.Flags().String("sender", "", "Require this sender when selecting by title")
 	for _, c := range []*cobra.Command{send, reshare} {
+		c.Flags().StringArray("to-name", nil, "Colleague name or full display name (repeat per recipient)")
+		c.Flags().StringArray("pick", nil, "Short code from a previous ambiguous match (repeat per choice)")
 		c.Flags().StringArray("to", nil, "Member ID from share targets (repeat per recipient)")
-		c.Flags().String("scope", "", "Audience: members (implied by --to), organization (administrators), all (everyone)")
+		c.Flags().String("scope", "", "Audience: members (implied by --to-name or --to), organization (administrators), all (everyone)")
 		c.Flags().Bool("confirm-all", false, "Confirm that the user approved this content for all members")
 		c.Flags().String("request-id", "", "Retry an unchanged share using its original request UUID")
 	}
@@ -47,22 +54,6 @@ func shareTargets(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, err
 	return client.ShareTargets(cmd.Context(), flagStr(cmd, "query"), page)
 }
 
-func shareRequest(cmd *cobra.Command) (shareintent.Request, error) {
-	r := shareintent.Request{RequestID: flagStr(cmd, "request-id"), ConfirmAll: flagBool(cmd, "confirm-all"), Retry: cmd.Flags().Changed("request-id")}
-	if !r.Retry {
-		r.RequestID = shareintent.NewID()
-	}
-	r.Targets.Scope = flagStr(cmd, "scope")
-	if cmd.Flags().Changed("to") {
-		r.Targets.To, _ = cmd.Flags().GetStringArray("to")
-		if !cmd.Flags().Changed("scope") {
-			r.Targets.Scope = "members"
-		}
-	}
-	err := r.Validate()
-	return r, err
-}
-
 type shareReceipt struct {
 	RequestID string `json:"requestId"`
 	transfercloud.ShareProgress
@@ -70,7 +61,7 @@ type shareReceipt struct {
 }
 
 func shareWrite(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
-	r, err := shareRequest(cmd)
+	input, err := parseShareInput(cmd, args)
 	if err != nil {
 		return nil, err
 	}
@@ -83,21 +74,26 @@ func shareWrite(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, er
 	if entry.Value == "" {
 		return nil, errs.New(errs.CodeCredentialMissing, "Configure your organization account first")
 	}
-	r.Owner = shareintent.Owner(entry.Label, entry.Value, host)
+	input.Owner = shareintent.Owner(entry.Label, entry.Value, host)
 	c := transfercloud.NewShareClient(entry.Value, host)
-	result, err := submitShare(ctx, cmd, args, c, r)
+	if err := input.resolve(ctx, cmd, c, entry.Label); err != nil {
+		return nil, err
+	}
+	result, err := submitShare(ctx, cmd, c, input)
 	if err != nil {
-		return nil, shareWriteError(err, r.RequestID)
+		return nil, shareWriteError(err, input.RequestID)
 	}
 	return result, nil
 }
 
-func submitShare(ctx *clictx.Context, cmd *cobra.Command, args []string, c *transfercloud.ShareClient, r shareintent.Request) (shareReceipt, error) {
+func submitShare(ctx *clictx.Context, cmd *cobra.Command, c *transfercloud.ShareClient, input shareInput) (shareReceipt, error) {
+	local := input.LocalShare
+	r := local.Request
 	out := shareReceipt{RequestID: r.RequestID}
 	call, cancel := context.WithTimeout(cmd.Context(), 25*time.Second)
 	defer cancel()
 	if cmd.Name() == "reshare" {
-		id := args[0]
+		id := input.AssetID
 		if err := r.Bind(ctx.Paths.State, "reshare", id); err != nil {
 			return out, err
 		}
@@ -108,12 +104,7 @@ func submitShare(ctx *clictx.Context, cmd *cobra.Command, args []string, c *tran
 		out.Status, out.AssetID, out.Added = "completed", receipt.ID, receipt.Added
 		return out, nil
 	}
-	local := daemon.LocalShare{Request: r, DataID: flagStr(cmd, "data-id"), SHA256: flagStr(cmd, "sha256"), Artifact: flagStr(cmd, "artifact"), RecordingID: flagStr(cmd, "recording-id"), SourceType: flagStr(cmd, "source-type")}
-	invalid := errs.New(errs.CodeInvalidArgument, "Choose one of --data-id, --artifact /path/under/home, --recording-id with --source-type mobile_app or capture_app, or --text-stdin with an optional --title")
 	if flagBool(cmd, "text-stdin") {
-		if local.DataID != "" || local.Artifact != "" || local.RecordingID != "" || local.SourceType != "" || local.SHA256 != "" {
-			return out, invalid
-		}
 		title := strings.TrimSpace(flagStr(cmd, "title"))
 		body, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), (1<<20)+1))
 		if err != nil || len(body) > 1<<20 || !utf8.Valid(body) || strings.TrimSpace(string(body)) == "" || !utf8.ValidString(title) || utf8.RuneCountInString(title) > 200 {
@@ -128,9 +119,6 @@ func submitShare(ctx *clictx.Context, cmd *cobra.Command, args []string, c *tran
 		}
 		out.Status, out.AssetID = "completed", receipt.ID
 		return out, nil
-	}
-	if !local.ValidSource() || cmd.Flags().Changed("title") {
-		return out, invalid
 	}
 	client := daemon.NewClient(ctx.Paths).WithTimeout(30 * time.Second)
 	status, body, err := client.Request("POST", "/local/share", local)

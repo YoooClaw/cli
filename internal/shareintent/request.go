@@ -49,7 +49,7 @@ func (r *Request) Validate() error {
 	if r.Targets.Scope == "all" && !r.ConfirmAll {
 		return errs.New(errs.CodeConfirmationRequired, "Confirm sharing with every member before using --confirm-all")
 	}
-	bad := errs.New(errs.CodeInvalidArgument, "Choose --to with member IDs, --scope organization, or --scope all with --confirm-all")
+	bad := errs.New(errs.CodeInvalidArgument, "Choose --to-name, --to with member IDs, --scope organization, or --scope all with --confirm-all")
 	if r.ConfirmAll && r.Targets.Scope != "all" {
 		return bad
 	}

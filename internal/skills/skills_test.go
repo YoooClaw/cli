@@ -147,6 +147,25 @@ func TestShareSkillScopes(t *testing.T) {
 	}
 }
 
+func TestShareSkillUsesNames(t *testing.T) {
+	t.Parallel()
+	body, err := fs.ReadFile(assets.SkillsFS, "skills/yoooclaw-share/references/send.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instructions := strings.ToLower(string(body))
+	for _, term := range []string{"--file-name", "--recording-name", "reshare --title", "--to-name", "--pick", "error.choices", "--confirm-all", "--request-id"} {
+		if !strings.Contains(instructions, term) {
+			t.Errorf("missing send guidance for %q", term)
+		}
+	}
+	for _, term := range []string{"sha256", "sha-256", "--data-id", "--recording-id", "--to "} {
+		if strings.Contains(instructions, term) {
+			t.Errorf("unnecessary manual parameter in send skill: %q", term)
+		}
+	}
+}
+
 func TestLightSkillRoutesScreenDisplay(t *testing.T) {
 	t.Parallel()
 	bundled, err := List()

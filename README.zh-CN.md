@@ -557,7 +557,7 @@ yoooclaw recording events --id <recording-id> --watch
 
 ### 通过 Relay 分享
 
-使用 `yc share targets --query 姓名` 查找同事，`yc share send --data-id ID --sha256 SHA256 --to 成员ID` 分享上传文件，`yc share reshare 资产ID --to 成员ID` 转发收件记录。所有分享均可由组织管理员审阅。仅管理员可见用 `--scope organization`，全员可见须经用户确认后使用 `--scope all --confirm-all`。分享本地文件和录音总结需要 daemon。文件任务仅在 `completed` 时成功。详见[自然语言分享](docs/design/natural-language-share.md)。
+用 `yc share send --file-name '报价单.pdf' --to-name '张三'` 分享上传文件，用 `yc share send --recording-name '产品周会' --to-name '李四'` 分享录音总结，用 `yc share reshare --title '培训指南' --to-name '张三'` 转发收件记录。CLI 自动校验文件。重名时先选候选项，再给原命令加上 `--pick 短编号`。所有分享均可由组织管理员审阅。仅管理员可见用 `--scope organization`，全员可见须经用户确认后使用 `--scope all --confirm-all`。分享本地文件和录音总结需要 daemon。文件任务仅在 `completed` 时成功。详见[自然语言分享](docs/design/natural-language-share.md)。
 
 Agent 通过 `yc share` 查询企业分享，无需启动 daemon。`yc share overview --date today --tz Asia/Shanghai` 按“我收到的”和“我发出的”分组，组织管理员还会看到“其他同事的分享”。普通成员的结果省略 `others`。收件按首次收到时间筛选，发件及组织记录按创建时间筛选。按分享 ID 去重，同一条记录只计一次。`total` 和分组 `count` 覆盖全部匹配项，`--limit`（默认 20）和 `--offset` 按组分页。只查数量时加 `--count-only`。
 

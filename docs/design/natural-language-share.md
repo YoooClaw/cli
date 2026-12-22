@@ -30,23 +30,25 @@ CLI 与 Pixiu 实现说明。先升级 Pixiu，再更新 CLI、daemon 和内置 
 
 扩展现有 [yoooclaw-share](../../skills/yoooclaw-share/SKILL.md)，增加“分享给、转发给、发给组织”等中英文意图。由它负责选人、发送和回执。`yoooclaw-context-query` 继续负责定位本地文件和录音，保留只读职责。Agent 用 CLI 命令完成业务，不拼 HTTP 请求。
 
-使用三个子命令。下面的 ID 都来自查询结果，示例仅表示参数格式。
+优先按名称操作。CLI 解析真实 ID、录音来源和文件摘要。名称已经明确时，Agent 可以直接执行一条命令。
 
-```text
-yc share targets --query '张三' --format json
-yc share send --data-id <dataId> --sha256 <sha256> --to <memberId>
-yc share send --artifact <filePath> --to <memberId> --to <anotherMemberId>
-yc share send --recording-id <recordingId> --source-type mobile_app --scope organization
-yc share send --text-stdin --to <memberId>
-yc share reshare <assetId> --scope all --confirm-all
+```sh
+yc share send --file-name '报价单.pdf' --to-name '张三'
+yc share send --artifact '/WuyingArtifacts/report.pdf' --to-name '张三' --to-name '李四'
+yc share send --recording-name '产品周会' --scope organization
+yc share send --text-stdin --to-name '李四'
+yc share reshare --title '培训指南' --sender '王五' --to-name '张三'
 yc share status <requestId>
 ```
 
-`--to` 可重复，隐含 `members`。显式 `--scope organization` 和 `--scope all` 均不带名单，后者额外要求 `--confirm-all`。缺目标、冲突参数、多个内容来源均在发起请求前拒绝。查询命令已有的 `--scope` 表示查询视角，不能用它推导发送范围。
+- 文件名包含扩展名，按原名精确匹配。录音在手机和桌面索引中匹配标题或原名。转发只匹配收件标题，指定 `--sender` 时同时校验分享人。无标题内容仍可用收件记录的 `assetId` 转发。
+- `--to-name` 可重复，隐含 `members`。CLI 查完所有相关页，核对姓名或完整显示名。`--scope organization` 和 `--scope all` 均不带名单，后者额外要求 `--confirm-all`。脚本仍可用 `--to`、`--data-id`、`--recording-id` 配合 `--source-type` 及原有转发 ID。
+- 唯一匹配才直接提交。无匹配返回 `YOOOCLAW_SHARE_NO_MATCH`。重名返回 `YOOOCLAW_SHARE_AMBIGUOUS`，在 `error.choices` 里按 `kind` 和 `query` 区分各组。用户选定后，在原命令上为每组追加一个 `--pick` 和对应的 8 位编号，保留前导零。账号、候选集合或上传文件摘要变化时，旧编号失效。此时先重新核对，禁止去掉编号直接重发。
+- 查询命令的 `--scope` 表示查询视角，不能用它推导发送范围。
 
 | 来源 | 定位与执行 |
 |---|---|
-| 手机上传的文件 | 先用 `yc data list --source harness-records --query ...` 取得记录 ID。将列表中该文件的 SHA-256 传给本机 daemon 的 `POST /local/share`，按当前账号重新解析 ID，校验来源、记录类型和文件版本，复用 `Store.OpenLocal` 打开文件，再交给现有文件任务。不得把 `~/Context` 整体加入产物白名单 |
+| 手机上传的文件 | CLI 按文件名从当前账号的上传记录中查找文件，排除文本消息，自动获取 ID 和 SHA-256，内部传给本机 daemon 的 `POST /local/share`，按当前账号重新解析 ID，校验来源、记录类型和文件版本，复用 `Store.OpenLocal` 打开文件，再交给现有文件任务。不得把 `~/Context` 整体加入产物白名单 |
 | 云电脑对话产物 | 按 APP 相同的相对路径约定复用 `gateway/files.share`，保留产物根目录、客户端绑定、文件大小等限制。未配置目录时明确提示，不改用任意绝对路径 |
 | 录音总结 | 从录音索引取得 `recordingId` 和必填的 `sourceType`，复用 `gateway/recordings.share`。没有总结时提示先生成，不自动发送录音或转写 |
 | 文字、AI 回复、通知总结 | 通过标准输入传正文，可选 `--title`。复用 `POST /pixiu/agent/v1/assets`，写入 `kind=share`、`source_agent=cli`。正文上限 1 MiB，超限不截断，不附带其他对话 |
