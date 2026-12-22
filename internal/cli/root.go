@@ -58,6 +58,7 @@ func newRootCmd() *cobra.Command {
 		newSkillsCmd(),
 		newDoctorCmd(),
 		newUninstallCmd(),
+		newInitialLocaleCmd(),
 	)
 	return root
 }
