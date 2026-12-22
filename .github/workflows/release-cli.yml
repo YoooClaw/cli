@@ -452,6 +452,14 @@ jobs:
           📥 macOS / Linux 安装（阿里云 OSS）：
           curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/install.sh | sh${INSTALL_FLAGS}
 
+          📥 无影 / Claude · C 端（个人版）
+          curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env production --edition personal --force
+
+          📥 无影 / Claude · B 端（含企业分享和知识库）
+          curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env production --edition enterprise --force
+
+          旧版 B 端首次升级请使用上面的 B 端命令。未指定 --edition 时沿用已保存的选择，未配置过则默认安装 C 端 Skill。
+
           📥 Windows PowerShell 安装（无需 Node/npm）：
           ${WINDOWS_INSTALL_COMMAND}
 
