@@ -349,3 +349,35 @@ func (s *Store) OpenLocal(o Object) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// RecordFilesByName uses the same migration-aware snapshot as ListLocal.
+// Match before hashing so a share never has to search other files' contents.
+func (s *Store) RecordFilesByName(name string) ([]Object, error) {
+	if s.Workspace == nil {
+		return nil, Error("FILE_ACCESS_DENIED", "Context requires one bound account on the default profile")
+	}
+	root, items, _, err := s.recordSnapshot(false)
+	if err != nil {
+		return nil, err
+	}
+	if root != nil {
+		defer root.Close()
+	}
+	var matches []Object
+	for _, o := range items {
+		if o.Name != name || o.Source != RecordSource || o.ClientLabel != s.Workspace.Label {
+			continue
+		}
+		var meta struct{ Kind string }
+		if len(o.Meta) > 0 && json.Unmarshal(o.Meta, &meta) != nil || meta.Kind == "text" {
+			continue
+		}
+		if o.BlobPath == "" {
+			if root == nil || s.Workspace.hydrate(root, &o, false) != nil {
+				return nil, Error("FILE_ACCESS_DENIED", "Cannot read the selected file")
+			}
+		}
+		matches = append(matches, o)
+	}
+	return matches, nil
+}
