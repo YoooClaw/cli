@@ -163,7 +163,7 @@ yoooclaw skills install --agent claude   # Claude Code
 | `yoooclaw-voice-hotwords`       | 查看、添加和删除云端语音识别热词 |
 | `yoooclaw-light`                | 通过独立 CLI 播放一次性灯效并管理「通知 → 灯效」持久规则 |
 | `yoooclaw-todo`                 | 管理个人 App 待办，查询指定的待办列表或事项 |
-| `yoooclaw-share`                | 查询和统计企业分享、读取分享文本、下载文件 |
+| `yoooclaw-share`                | 发起、转发和查询企业分享，读取分享文本、下载文件 |
 | `yoooclaw-data-transfer`        | 默认通过 OSS 任务 ID、也可用本地包在两个环境之间迁移数据（通知、录音、网页，可选音频/图片），与 OpenClaw 插件 `ntf transfer` 的包互通 |
 | `yoooclaw-tunnel-debug`         | 排查鉴权、daemon、ingest、Relay WebSocket 与手机同步链路（🟡） |
 
@@ -556,6 +556,8 @@ yoooclaw recording events --id <recording-id> --watch
 录音配置落在当前 profile 的 `recordings/asr-config.json`。`recording events` 默认合并 `mobile_app` 的 `recordings/state/events.jsonl` 与 `capture_app` 的 `voice/recordings/state/events.jsonl`，按事件时间排序返回；每条事件都带 `sourceType`，合并结果仍可区分来源。`transcripts/` / `summaries/` 文件名约定为 `<YYYYMMDDHH>_<标题>_<id>.md`，按文件名即可时间排序（升级前的旧文件保留原名，不做批量迁移）。经 `/gateway/recordings.*` 写入的录音会打上发起写入的 api-key 对应 `clientLabel`，读侧（`recording list/status/events`）同样按这个标签隔离——通过 Relay 隧道或某个 api-key 接入的客户端只能看到自己名下的录音，本机 loopback / gateway token 请求不受限，`synced-web-page` 与相关端点同理。
 
 ### 通过 Relay 分享
+
+使用 `yc share targets --query 姓名` 查找同事，`yc share send --data-id ID --sha256 SHA256 --to 成员ID` 分享上传文件，`yc share reshare 资产ID --to 成员ID` 转发收件记录。所有分享均可由组织管理员审阅。仅管理员可见用 `--scope organization`，全员可见须经用户确认后使用 `--scope all --confirm-all`。分享本地文件和录音总结需要 daemon。文件任务仅在 `completed` 时成功。详见[自然语言分享](docs/design/natural-language-share.md)。
 
 Agent 通过 `yc share` 查询企业分享，无需启动 daemon。`yc share overview --date today --tz Asia/Shanghai` 按“我收到的”和“我发出的”分组，组织管理员还会看到“其他同事的分享”。普通成员的结果省略 `others`。收件按首次收到时间筛选，发件及组织记录按创建时间筛选。按分享 ID 去重，同一条记录只计一次。`total` 和分组 `count` 覆盖全部匹配项，`--limit`（默认 20）和 `--offset` 按组分页。只查数量时加 `--count-only`。
 

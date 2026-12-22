@@ -515,6 +515,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleVoiceHistoryIngest(w, r)
 	case path == "/gateway/notifications.push" && r.Method == http.MethodPost:
 		s.handleIngest(w, r, authCtx, "items")
+	case path == "/local/share" && r.Method == http.MethodPost:
+		s.handleLocalShare(w, r, authCtx)
 	case (path == "/gateway/files.share" || path == "/gateway/recordings.share") && r.Method == http.MethodPost:
 		s.handleShare(w, r, authCtx)
 	case strings.HasPrefix(path, "/gateway/recordings.") && r.Method == http.MethodPost:

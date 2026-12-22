@@ -18,18 +18,19 @@ import (
 // Keep the Pixiu wire format private. Only explicit projections below cross
 // the CLI boundary, even when upstream adds fields.
 type shareAsset struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Title    string `json:"title"`
-	Preview  string `json:"preview"`
-	Category string `json:"category"`
-	Sender   string `json:"uploader"`
-	Mine     bool   `json:"mine"`
-	Created  string `json:"created_at"`
-	Received string `json:"shared_at"`
-	Content  string `json:"content"`
-	Audience string `json:"share_scope"`
-	To       []struct {
+	CanReshare bool   `json:"can_reshare"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title"`
+	Preview    string `json:"preview"`
+	Category   string `json:"category"`
+	Sender     string `json:"uploader"`
+	Mine       bool   `json:"mine"`
+	Created    string `json:"created_at"`
+	Received   string `json:"shared_at"`
+	Content    string `json:"content"`
+	Audience   string `json:"share_scope"`
+	To         []struct {
 		Name string `json:"name"`
 	} `json:"share_to"`
 	File *struct {
@@ -47,13 +48,14 @@ type ShareFilter struct {
 }
 
 type ShareItem struct {
-	ID       string `json:"id"`
-	Title    string `json:"title,omitempty"`
-	Preview  string `json:"preview,omitempty"`
-	Sender   string `json:"sender,omitempty"`
-	Time     string `json:"time"`
-	Category string `json:"category"`
-	FileName string `json:"fileName,omitempty"`
+	CanReshare bool   `json:"canReshare"`
+	ID         string `json:"id"`
+	Title      string `json:"title,omitempty"`
+	Preview    string `json:"preview,omitempty"`
+	Sender     string `json:"sender,omitempty"`
+	Time       string `json:"time"`
+	Category   string `json:"category"`
+	FileName   string `json:"fileName,omitempty"`
 }
 type ShareList struct {
 	Items []ShareItem `json:"items"`
@@ -105,6 +107,9 @@ func (c *ShareClient) read(ctx context.Context, path string, out any) error {
 		}
 		return errs.New("YOOOCLAW_SHARE_FORBIDDEN", "Access denied. Check your organization membership and share scope")
 	case 404:
+		if strings.HasPrefix(path, "/share-targets?") {
+			return errs.New("YOOOCLAW_SHARE_UNSUPPORTED", "Ask your administrator to upgrade Pixiu to search recipients")
+		}
 		return errs.New(errs.CodeNotFound, "No accessible share or task was found")
 	case 405:
 		return errs.New("YOOOCLAW_SHARE_UNSUPPORTED", "This service version does not support this query")
@@ -175,7 +180,7 @@ func (c *ShareClient) walkShares(ctx context.Context, f ShareFilter, visit func(
 			if a.File != nil {
 				filename = a.File.Name
 			}
-			item := ShareItem{ID: a.ID, Title: a.Title, Sender: a.Sender, Category: a.Category, Time: a.Created}
+			item := ShareItem{CanReshare: a.CanReshare, ID: a.ID, Title: a.Title, Sender: a.Sender, Category: a.Category, Time: a.Created}
 			if a.Category == "text" {
 				item.Preview = a.Preview
 			}
@@ -254,6 +259,7 @@ func (c *ShareClient) asset(ctx context.Context, id string, admin bool) (shareAs
 }
 
 type ShareDetail struct {
+	CanReshare bool     `json:"canReshare"`
 	Title      string   `json:"title,omitempty"`
 	Sender     string   `json:"sender,omitempty"`
 	Content    string   `json:"content,omitempty"`
@@ -268,7 +274,7 @@ func (c *ShareClient) GetShare(ctx context.Context, id string, admin, recipients
 	if err != nil {
 		return ShareDetail{}, err
 	}
-	d := ShareDetail{Title: a.Title, Sender: a.Sender, Content: a.Content}
+	d := ShareDetail{CanReshare: a.CanReshare, Title: a.Title, Sender: a.Sender, Content: a.Content}
 	if a.File != nil {
 		d.FileName = a.File.Name
 		d.Size = a.File.Size

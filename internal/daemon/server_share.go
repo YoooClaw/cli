@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -19,10 +20,12 @@ import (
 	"github.com/YoooClaw/cli/internal/config"
 	"github.com/YoooClaw/cli/internal/fsutil"
 	"github.com/YoooClaw/cli/internal/recording"
+	"github.com/YoooClaw/cli/internal/shareintent"
 	"github.com/YoooClaw/cli/internal/transfercloud"
 )
 
 type shareParams struct {
+	local       *shareintent.Request
 	RequestID   string          `json:"requestId"`
 	FilePath    string          `json:"filePath"`
 	RecordingID string          `json:"recordingId"`
@@ -96,8 +99,7 @@ func (s *server) handleShare(w http.ResponseWriter, r *http.Request, auth authRe
 	}
 	// A tenant-specific artifact root must not be shared across unrelated profiles.
 	set := s.snapshotCreds()
-	label := os.Getenv("YOOOCLAW_SHARE_LABEL")
-	if (label != "" && auth.scope() != "" && auth.clientLabel != label) || (label == "" && len(set.Entries) > 1 && auth.scope() != "") {
+	if auth.scope() != "" && !artifactAllowed(auth.clientLabel, len(set.Entries)) {
 		gatewayErr(w, "FILE_ACCESS_DENIED", "No artifact directory is configured for this client")
 		return
 	}
@@ -110,7 +112,28 @@ func (s *server) acceptArtifact(ctx context.Context, w http.ResponseWriter, c sh
 		gatewayErr(w, code, "Cannot read the specified artifact")
 		return
 	}
-	in := transfercloud.ShareRequest{Targets: to, RequestID: p.RequestID, Name: path.Base(p.FilePath), Size: size}
+	if p.local != nil {
+		info, err := file.Stat()
+		if err != nil {
+			file.Close()
+			gatewayErr(w, "FILE_ACCESS_DENIED", "Cannot inspect the artifact")
+			return
+		}
+		if !s.bindLocalShare(w, p.local, "artifact", p.FilePath, strconv.FormatInt(size, 10), info.ModTime().UTC().Format(time.RFC3339Nano)) {
+			file.Close()
+			return
+		}
+	}
+	s.acceptShareFile(ctx, w, c, transfercloud.ShareRequest{Targets: to, RequestID: p.RequestID, Name: path.Base(p.FilePath), Size: size}, file)
+}
+
+func artifactAllowed(label string, count int) bool {
+	configured := os.Getenv("YOOOCLAW_SHARE_LABEL")
+	return configured == label && configured != "" || configured == "" && count == 1
+}
+
+// acceptShareFile takes ownership of the file, including rejected and duplicate requests.
+func (s *server) acceptShareFile(ctx context.Context, w http.ResponseWriter, c shareCloud, in transfercloud.ShareRequest, file *os.File) {
 	accepted, err := c.Accept(ctx, in)
 	if err != nil {
 		file.Close()
@@ -133,7 +156,7 @@ func (s *server) acceptArtifact(ctx context.Context, w http.ResponseWriter, c sh
 	} else {
 		file.Close()
 	}
-	gatewayOK(w, map[string]string{"requestId": p.RequestID, "status": accepted.Status})
+	gatewayOK(w, map[string]string{"requestId": in.RequestID, "status": accepted.Status})
 }
 
 func shareGatewayError(w http.ResponseWriter, err error) {
@@ -149,6 +172,8 @@ func shareGatewayError(w http.ResponseWriter, err error) {
 		message = "This requestId was used with different parameters. Check the original share"
 	case "SHARE_RESULT_UNKNOWN":
 		message = "Share status unknown. Check again with the original requestId"
+	case "MEMBER_SHARING_OFF":
+		message = "Member sharing is disabled by your organization"
 	case "SHARE_REJECTED":
 		message = "Check the recipients and shared content"
 	}
@@ -248,7 +273,7 @@ func (s *server) shareRecording(ctx context.Context, w http.ResponseWriter, auth
 		gatewayErr(w, "RECORDING_LIST_UNAVAILABLE", "Recording index unavailable")
 		return
 	}
-	if !found || e.LegacyCaptureDeleted || !clientlabel.Visible(e.ClientLabel, auth.scope()) {
+	if !found || e.LegacyCaptureDeleted || !clientlabel.Visible(e.ClientLabel, auth.scope()) || (p.local != nil && !clientlabel.Shared(e.ClientLabel) && e.ClientLabel != auth.clientLabel) {
 		gatewayErr(w, "NOT_FOUND", "Recording not found")
 		return
 	}
@@ -271,6 +296,9 @@ func (s *server) shareRecording(ctx context.Context, w http.ResponseWriter, auth
 	}
 	if utf8.RuneCountInString(title) > 200 {
 		title = string([]rune(title)[:200])
+	}
+	if p.local != nil && !s.bindLocalShare(w, p.local, "recording", p.SourceType, p.RecordingID, title, string(raw)) {
+		return
 	}
 	receipt, err := c.ShareSummary(ctx, p.RequestID, title, string(raw), to)
 	if err != nil {

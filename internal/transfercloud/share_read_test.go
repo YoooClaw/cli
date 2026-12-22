@@ -54,12 +54,12 @@ func TestUntitledShare(t *testing.T) {
 	}
 	list, err := c.ListShares(t.Context(), ShareFilter{Scope: "received", Keyword: " Li ", Limit: 1})
 	raw, _ := json.Marshal(list)
-	if err != nil || string(raw) != `{"items":[{"id":"ast_1","preview":"周五见","sender":"Li","time":"2026-12-15T01:30:00Z","category":"text"}]}` {
+	if err != nil || string(raw) != `{"items":[{"canReshare":true,"id":"ast_1","preview":"周五见","sender":"Li","time":"2026-12-15T01:30:00Z","category":"text"}]}` {
 		t.Fatal(err, string(raw))
 	}
 	d, err := c.GetShare(t.Context(), "ast_1", false, false)
 	raw, _ = json.Marshal(d)
-	if err != nil || string(raw) != `{"sender":"Li","content":"private body"}` {
+	if err != nil || string(raw) != `{"canReshare":true,"sender":"Li","content":"private body"}` {
 		t.Fatal(err, string(raw))
 	}
 }
@@ -89,7 +89,7 @@ func TestShareReadAcrossPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(result)
-	if string(raw) != `{"items":[{"id":"ast_1","title":"review","preview":"private body","sender":"Li","time":"2026-12-15T01:30:00Z","category":"text"}],"more":true}` {
+	if string(raw) != `{"items":[{"canReshare":true,"id":"ast_1","title":"review","preview":"private body","sender":"Li","time":"2026-12-15T01:30:00Z","category":"text"}],"more":true}` {
 		t.Fatal(string(raw))
 	}
 	f.Offset = 1
@@ -169,9 +169,9 @@ func TestShareReadDetailAndProgress(t *testing.T) {
 			t.Fatal(e)
 		}
 		b, _ := json.Marshal(d)
-		expected := `{"title":"review","sender":"Li","content":"private body"}`
+		expected := `{"canReshare":true,"title":"review","sender":"Li","content":"private body"}`
 		if wantNames {
-			expected = `{"title":"review","sender":"Li","audience":"members","recipients":["Sun"]}`
+			expected = `{"canReshare":true,"title":"review","sender":"Li","audience":"members","recipients":["Sun"]}`
 		}
 		if string(b) != expected {
 			t.Fatal(string(b))
