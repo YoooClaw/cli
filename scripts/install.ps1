@@ -326,8 +326,11 @@ function Find-ExistingCli([string] $Target) {
 }
 
 function Invoke-CliQuiet([string] $Cli, [string[]] $Arguments) {
+    # PowerShell 5.1 treats redirected native stderr as an error record.
+    # Let callers handle the exit status of probes and daemon commands.
+    $ErrorActionPreference = "Continue"
     & $Cli @Arguments *> $null
-    return ($LASTEXITCODE -eq 0)
+    return ($? -and $LASTEXITCODE -eq 0)
 }
 
 function Stop-ExistingDaemons([string] $Cli) {
@@ -427,13 +430,14 @@ $reportContext = ""
 $reportStage = "download"
 $reportCli = Join-Path $tempRoot "report-cli.exe"
 New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
-if (Test-Path -LiteralPath $target) {
-    & $target update _report-begin --help *> $null
-    if ($LASTEXITCODE -eq 0) {
+if ((Test-Path -LiteralPath $target) -and (Invoke-CliQuiet $target @("update", "_report-begin", "--help"))) {
+    # Reporting is optional, including upgrades from an unauthenticated CLI.
+    try {
         Copy-Item -LiteralPath $target -Destination $reportCli
         $reportOutput = @(& $reportCli update _report-begin $resolvedVersion 2>$null)
         if ($LASTEXITCODE -eq 0) { $reportContext = ($reportOutput -join "").Trim() }
     }
+    catch { $reportContext = "" }
 }
 function Report-Update([string] $Stage, [string] $Result) {
     if (-not [string]::IsNullOrWhiteSpace($reportContext)) {
@@ -508,8 +512,7 @@ try {
     if ($installedVersion -ne $resolvedVersion) {
         throw "Installed version '$installedVersion' does not match requested version '$resolvedVersion'."
     }
-    & $target update _register --help *> $null
-    if ($LASTEXITCODE -eq 0) {
+    if (Invoke-CliQuiet $target @("update", "_register", "--help")) {
         & $target update _register *> $null
         if ($LASTEXITCODE -ne 0) { throw "Failed to register standalone CLI installation." }
     }
