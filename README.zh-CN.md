@@ -62,6 +62,12 @@ irm https://artifact.yoooclaw.com/cli/install.ps1 | iex
 & ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.19.0 -Force
 ```
 
+不传 `-Skill` 时只安装 CLI。要同时安装 Skill，请指定 `-Skill claude` 或 `-Skill codex`。省略 `-Edition` 时，首次安装默认个人版，升级保留当前选择。用 `-Edition personal` 切回个人版。以下示例为 Claude 安装企业版。
+
+```powershell
+& ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Skill claude -Edition enterprise -Force
+```
+
 如果检测到旧版全局 npm 包，安装器会先确认新的原生 CLI 可执行，再自动运行 `npm uninstall -g @yoooclaw/cli` 清理旧包；传 `-KeepNpm`
 可选择保留。npm 清理异常不会撤销已经验证可用的新版本。
 
@@ -105,7 +111,7 @@ curl -fsSL https://artifact.yoooclaw.com/cli/install-wuying.sh \
   | sh -s -- --skill codex --env development --force
 ```
 
-无影和通用安装脚本都支持在 `--skill claude` 或 `--skill codex` 后加 `--edition enterprise`。**旧版 B 端首次升级必须显式指定**。未保存选择时默认安装 C 端 Skill。后续升级省略 `--edition` 即沿用上次选择，`--env` 只决定云端环境。
+**首次安装默认个人版，升级时保留已选的 Skill 版本。** 无影和通用安装脚本都支持在 `--skill claude` 或 `--skill codex` 后加 `--edition enterprise` 选择企业版，或加 `--edition personal` 切回个人版。
 
 当前 CLI 的 `--skill` 支持 `claude`、`codex`；该参数直接传给 CLI 的 Skill adapter，未来加入 DeepSeek Harness 等宿主后安装脚本无需改变。`--env` 支持 `development`、`test`、`production`，默认读取 `PHONE_NOTIFICATIONS_ENV`，未设置时使用 `production`，并持久化到 profile 配置供 systemd 服务使用。live 脚本默认安装发布它的同版本 CLI——由于预发布版不会覆盖 live 脚本和 `latest` 标记，默认装到的一定是正式版；也可显式传 `--version`（安装 beta 的唯一途径）、`--dir`、`--profile` 与 `--modify-path`。脚本不会打印 API key，并通过 stdin 写入权限为 `0600` 的共享凭据文件；建议像示例一样引用环境变量，避免在 shell 历史中留下明文。
 
@@ -158,6 +164,8 @@ yoooclaw skills install --agent claude --edition personal --force    # 切回 C 
 ```
 
 使用 `yoooclaw skills targets` 查看安装目录。每个目录的 `.yoooclaw-skills.json` 独立保存选择。无配置的旧安装按 C 端处理，即使原来已安装过企业 Skill。B 端额外安装 `yoooclaw-share` 和 `yoooclaw-knowledge`。切回 C 端会移除 CLI 管理的这两个 Skill。两端共用其他 Skill、CLI 命令和 RPC。
+
+新增 Skill 时，将目录名写入 [skills/manifest.json](skills/manifest.json) 的一个分组。`shared` 两版共用，`personal` 仅个人版安装，`enterprise` 仅企业版安装。CI 会检查漏配、重复和无效目录。
 
 OTA 刷新 Claude Skill 时沿用已保存的选择。手动升级后可对原安装目录重新运行安装命令并加 `--force`，再重启 Agent 会话。
 

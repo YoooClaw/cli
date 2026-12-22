@@ -442,9 +442,10 @@ jobs:
           INSTALL_FLAGS=""
           [ "$PRERELEASE" = "1" ] && INSTALL_FLAGS=" -s -- --version ${VERSION}"
 
+          WINDOWS_INSTALL_PINNED="& ([scriptblock]::Create((irm '${OSS_PUBLIC_URL}/${OSS_PREFIX}/v${VERSION}/installer/install.ps1'))) -Version ${VERSION}"
           WINDOWS_INSTALL_COMMAND="irm ${OSS_PUBLIC_URL}/${OSS_PREFIX}/install.ps1 | iex"
           if [ "$PRERELEASE" = "1" ]; then
-            WINDOWS_INSTALL_COMMAND="& ([scriptblock]::Create((irm '${OSS_PUBLIC_URL}/${OSS_PREFIX}/install.ps1'))) -Version ${VERSION}"
+            WINDOWS_INSTALL_COMMAND="$WINDOWS_INSTALL_PINNED"
           fi
 
           TEXT="🚀 @yoooclaw/cli ${CURRENT_TAG}（${CHANNEL}）已发布
@@ -452,16 +453,20 @@ jobs:
           📥 macOS / Linux 安装（阿里云 OSS）：
           curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/install.sh | sh${INSTALL_FLAGS}
 
-          📥 无影 / Claude · C 端（个人版）
+          📥 无影 / Claude · 个人版
           curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env production --edition personal --force
 
-          📥 无影 / Claude · B 端（含企业分享和知识库）
+          📥 无影 / Claude · 企业版
           curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env production --edition enterprise --force
 
-          旧版 B 端首次升级请使用上面的 B 端命令。未指定 --edition 时沿用已保存的选择，未配置过则默认安装 C 端 Skill。
-
-          📥 Windows PowerShell 安装（无需 Node/npm）：
+          📥 Windows PowerShell · 仅安装 CLI
           ${WINDOWS_INSTALL_COMMAND}
+
+          📥 Windows PowerShell / Claude · 个人版
+          ${WINDOWS_INSTALL_PINNED} -Skill claude -Edition personal -Force
+
+          📥 Windows PowerShell / Claude · 企业版
+          ${WINDOWS_INSTALL_PINNED} -Skill claude -Edition enterprise -Force
 
           📝 改动（${RANGE}）：
           ${CHANGES}

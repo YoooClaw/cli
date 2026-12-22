@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	assets "github.com/YoooClaw/cli"
 	"github.com/YoooClaw/cli/internal/errs"
 	"github.com/YoooClaw/cli/internal/fsutil"
 )
@@ -50,14 +51,6 @@ func ResolveEdition(target, requested string) (Edition, error) {
 	return saved.Edition, nil
 }
 
-func (e Edition) Includes(name string) bool {
-	switch name {
-	case "yoooclaw-share", "yoooclaw-knowledge":
-		return e == Enterprise
-	}
-	return true
-}
-
 func regularSkill(dir string) bool {
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() {
@@ -67,39 +60,57 @@ func regularSkill(dir string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// Pre-edition bundles have no manifest. Check both frontmatter and the
-// documented command before retiring them. Never remove a whole directory
-// of unknown files, or follow a linked skill into a different installation.
-func retireEnterpriseSkill(dest, name string) (bool, error) {
+// Remove the entry point only for an identifiable CLI skill. Older bundles
+// can differ from the current copy and have no installation metadata.
+func retireExcludedSkill(dest, name string) (bool, error) {
 	if !regularSkill(dest) {
 		return false, nil
 	}
-	path := filepath.Join(dest, "SKILL.md")
-	raw, err := os.ReadFile(path)
+	entry := filepath.Join(dest, "SKILL.md")
+	raw, err := os.ReadFile(entry)
 	if err != nil {
 		return false, err
 	}
-	declared, _ := parseSkillMeta(string(raw))
-	if declared != name || !bytes.Contains(raw, []byte("yc --format json "+strings.TrimPrefix(name, "yoooclaw-"))) {
-		return false, nil
-	}
-	if name == "yoooclaw-share" {
-		refs := filepath.Join(dest, "references")
-		if st, err := os.Lstat(refs); err == nil && st.IsDir() {
-			send := filepath.Join(refs, "send.md")
-			if info, err := os.Lstat(send); err == nil && info.Mode().IsRegular() {
-				if b, err := os.ReadFile(send); err == nil && bytes.HasPrefix(b, []byte("# Send or forward an enterprise share")) {
-					if err := os.Remove(send); err != nil {
-						return false, err
-					}
-				}
-			}
-			_ = os.Remove(refs) // only if empty
-		}
-	}
-	if err := os.Remove(path); err != nil {
+	src := embedRoot + "/" + name
+	bundled, err := assets.SkillsFS.ReadFile(src + "/SKILL.md")
+	if err != nil {
 		return false, err
 	}
-	_ = os.Remove(dest)
+	clean := wuyingCommandRE.ReplaceAll(raw, nil)
+	matches := bytes.Equal(bytes.TrimSpace(clean), bytes.TrimSpace(substituteSkillDir(bundled, dest)))
+	declared, _ := parseSkillMeta(string(raw))
+	legacy := declared == name && bytes.Contains(raw, []byte("yc --format json "+strings.TrimPrefix(name, "yoooclaw-")))
+	if !matches && !legacy {
+		return false, nil
+	}
+	if err := os.Remove(entry); err != nil {
+		return false, err
+	}
+	removeBundledFiles(src, dest)
 	return true, nil
+}
+
+// Only retire unchanged companion files. Leave unknown files, modified
+// references and symbolic links alone, including linked subdirectories.
+func removeBundledFiles(src, dest string) {
+	entries, _ := assets.SkillsFS.ReadDir(src)
+	for _, e := range entries {
+		from, to := src+"/"+e.Name(), filepath.Join(dest, e.Name())
+		st, err := os.Lstat(to)
+		if err != nil {
+			continue
+		}
+		if e.IsDir() && st.IsDir() {
+			removeBundledFiles(from, to)
+		} else if !e.IsDir() && st.Mode().IsRegular() {
+			data, err := assets.SkillsFS.ReadFile(from)
+			if err != nil || st.Size() != int64(len(data)) {
+				continue
+			}
+			if got, err := os.ReadFile(to); err == nil && bytes.Equal(data, got) {
+				_ = os.Remove(to)
+			}
+		}
+	}
+	_ = os.Remove(dest) // only if empty
 }
