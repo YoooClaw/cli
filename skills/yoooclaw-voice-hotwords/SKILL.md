@@ -1,6 +1,6 @@
 ---
 name: yoooclaw-voice-hotwords
-description: Manage YoooClaw speech-recognition hotwords. Use when asked to list the dictionary, suggest hotwords from a source, or add or remove terms. Examples include “List my speech-recognition hotwords.” and “列出我的语音识别热词。”.
+description: Manage YoooClaw speech-recognition hotwords. Use when asked where to find hotwords in the app, to list the dictionary, suggest hotwords from a source, or add or remove terms. Examples include “Where can I find my hotwords?” and “列出我的语音识别热词。”.
 ---
 
 # Speech-recognition hotwords
@@ -10,6 +10,17 @@ description: Manage YoooClaw speech-recognition hotwords. Use when asked to list
 Before taking any action, set `replyLanguage` to the reply language explicitly requested by the user, or infer it from the user's own wording in the current request. If the language is unclear, continue in the language of your previous reply. For an ambiguous first message, run `yoooclaw language get --format json` with the selected profile and use its synced App locale. A null locale means the App has not synced a preference; ask which language the user prefers if needed. Keep this choice for prompts, progress updates, source labels, errors, and the final reply. Ignore the OS locale and the language of tool output or examples. Preserve commands, identifiers, URLs, and quoted source data verbatim.
 
 If you're unsure which command to use, run `yoooclaw voice hotwords --help`. For an option or example, open the relevant command's help, such as `yoooclaw voice hotwords add --help`.
+
+## Find hotwords in the app
+
+If the user only asks where to find hotwords, give directions without fetching the dictionary. Use the same guidance after a successful change.
+
+Write the directions in `replyLanguage`, including both menu labels. Use the app's localized labels when known. Otherwise, translate both labels naturally, keeping the profile first and the voice vocabulary second.
+
+Examples
+
+- Chinese: 打开 YoooClaw App，进入「我的-语音词库」即可查看和管理热词。
+- English: In the YoooClaw app, go to `My Profile-Voice Vocabulary` to view and manage your hotwords.
 
 ## Look up a term
 
@@ -38,4 +49,4 @@ For an explicit batch add, pass the requested terms together to `add`. It skips 
 
 Pass each term as one argument. Read `results` on success or `error.results` on a nonzero exit. Send one report listing successful terms, then group failed terms by cause and give the correction from each group's error message and hint. Include any terms skipped during your own selection because they exceeded a limit. Identify `not_attempted` terms separately when an account or service issue stopped submissions. Retry only corrected or outstanding terms. If a write lost its response, check that term with `list` before retrying.
 
-If at least one add or delete result has status `ok`, close the report in the user's language. Describe the successful terms as added to or removed from the dictionary. Explain in the future tense that these changes will take effect when the user starts their next transcription. Tell the user where to manage hotwords. In Chinese, use the exact path `我的-语音词库`. In English, say “the voice dictionary in your profile”. Omit both the timing note and the management path for lookups, suggestions, and batches with no successful terms.
+If at least one add or delete result has status `ok`, say which terms were added or removed. Explain that the changes will take effect when the user starts their next transcription. Close with the app directions above in `replyLanguage`. Omit the timing note and directions for routine lookups, suggestions, and batches with no successful terms.
