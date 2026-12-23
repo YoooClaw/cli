@@ -106,6 +106,22 @@ func TestContextQueryIncludesFileReads(t *testing.T) {
 	}
 }
 
+func TestHotwordSkillLocalizesAppDirections(t *testing.T) {
+	t.Parallel()
+	body, err := assets.SkillsFS.ReadFile("skills/yoooclaw-voice-hotwords/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{
+		"`replyLanguage`, including both menu labels",
+		"我的-语音词库", "My Profile-Voice Vocabulary",
+	} {
+		if !strings.Contains(string(body), phrase) {
+			t.Errorf("hotword skill missing localization guidance %q", phrase)
+		}
+	}
+}
+
 func TestShareSkillScopes(t *testing.T) {
 	t.Parallel()
 	body, err := fs.ReadFile(assets.SkillsFS, "skills/yoooclaw-share/SKILL.md")
