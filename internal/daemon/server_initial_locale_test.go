@@ -67,3 +67,46 @@ func TestInitialLocaleEndpoint(t *testing.T) {
 		t.Fatalf("DELETE status = %d", status)
 	}
 }
+
+// messageBridge delivers the documented {method, body} envelope as the request
+// body; the bare {"locale": ...} form stays valid for local callers.
+func TestInitialLocaleMessageBridgeEnvelope(t *testing.T) {
+	_, ts := newTestServer(t, "gw")
+
+	status, body := callInitialLocale(t, ts.URL, http.MethodPost, `{"method":"POST","body":"{\"locale\":\"en-US\"}"}`)
+	if status != http.StatusOK || body["locale"] != initiallocale.English || body["changed"] != true {
+		t.Fatalf("POST envelope = %d %v", status, body)
+	}
+	state, found, err := initiallocale.Read(paths.RootDir())
+	if err != nil || !found || state.Locale != initiallocale.English {
+		t.Fatalf("stored envelope = %+v %v %v", state, found, err)
+	}
+
+	// Same-value replay keeps the documented changed:false receipt.
+	status, body = callInitialLocale(t, ts.URL, http.MethodPost, `{"method":"POST","body":"{\"locale\":\"en-US\"}"}`)
+	if status != http.StatusOK || body["changed"] != false {
+		t.Fatalf("POST envelope replay = %d %v", status, body)
+	}
+
+	status, body = callInitialLocale(t, ts.URL, http.MethodPost, `{"method":"POST","body":"{\"locale\":\"zh-Hans\"}"}`)
+	if status != http.StatusOK || body["locale"] != initiallocale.Chinese {
+		t.Fatalf("POST envelope zh = %d %v", status, body)
+	}
+
+	status, _ = callInitialLocale(t, ts.URL, http.MethodPost, `{"method":"POST","body":"{\"locale\":\"ja-JP\"}"}`)
+	if status != http.StatusBadRequest {
+		t.Fatalf("POST envelope unsupported status = %d", status)
+	}
+	status, _ = callInitialLocale(t, ts.URL, http.MethodPost, `{"method":"POST","body":"not json"}`)
+	if status != http.StatusBadRequest {
+		t.Fatalf("POST envelope invalid body status = %d", status)
+	}
+	status, _ = callInitialLocale(t, ts.URL, http.MethodPost, `{"method":"POST","body":null}`)
+	if status != http.StatusBadRequest {
+		t.Fatalf("POST envelope missing body status = %d", status)
+	}
+	status, _ = callInitialLocale(t, ts.URL, http.MethodPost, `{"method":"GET","body":"{\"locale\":\"en-US\"}"}`)
+	if status != http.StatusBadRequest {
+		t.Fatalf("POST envelope GET method status = %d", status)
+	}
+}
