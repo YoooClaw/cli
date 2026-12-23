@@ -481,6 +481,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer s.activeRequests.Add(-1)
 	}
 	switch {
+	case path == "/initial-locale":
+		s.handleInitialLocale(w, r)
 	case contextEventPath(path):
 		s.handleContextEvents(w, r, authCtx)
 	case path == "/data" || strings.HasPrefix(path, "/data/") || path == "/gateway/data.write" || dataImportPath(path) || dataRecordPath(path):
