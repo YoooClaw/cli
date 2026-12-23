@@ -118,9 +118,18 @@ func TestShareSkillScopes(t *testing.T) {
 			t.Errorf("missing share trigger %q", trigger)
 		}
 	}
+	// Keep the default date examples executable as written, without a fixed
+	// time zone or response fields passed as flags.
+	for _, command := range []string{
+		"yc --format json share count --scope received --category file --date today",
+		"yc --format json share overview --date today",
+	} {
+		if !strings.Contains(string(body), "\n"+command+"\n") {
+			t.Errorf("share skill missing standalone command %q", command)
+		}
+	}
 	for _, flag := range []string{
-		"references/send.md", "share count --scope received --category file --date today", "--category text",
-		"overview --date today", "--count-only", "received", "sent", "others",
+		"references/send.md", "--category text", "--count-only", "received", "sent", "others",
 		"--scope organization", "--scope received", "--scope public",
 		"`id` as `<assetId>`", "`get <assetId>` to read `content`", "`download <assetId>`", "`path`",
 		"get <assetId> --organization", "download <assetId> --organization", "YOOOCLAW_SHARE_ADMIN_REQUIRED",

@@ -27,26 +27,36 @@ Apply the user's category to every `count`, `list` and `overview` command, inclu
 | 文字分享、文本分享、shared text | `--category text` |
 | 分享、分享内容、all shares with no type specified | Omit `--category` to include both |
 
-“今天我收到的文件分享有多少？” and “How many files were shared with me today?” use the following command in China. Adjust the time zone to the user's location.
+For “今天我收到的文件分享有多少？” or “How many files were shared with me today?”, run
 
 ```sh
-yc --format json share count --scope received --category file --date today --tz Asia/Shanghai
+yc --format json share count --scope received --category file --date today
 ```
 
 Before reporting a file count, verify that the successful command included `--category file`. If missing, repeat with the filter. On `YOOOCLAW_SHARE_NO_ORGANIZATION`, explain that the account needs organization access and stop.
 
 ## Choose the scope
 
-Append the commands below to `yc --format json share`. The CLI resolves credentials and environment. Use `--scope received` for summaries a colleague shared with the user. Route the user's own local recordings and notifications to `yoooclaw-context-query`.
+The CLI resolves credentials, environment and local calendar dates. Use `--date today` or `--date yesterday` for relative days. Route the user's own local recordings and notifications to `yoooclaw-context-query`.
 
-For a broad request such as “What was shared today?”, use `overview --date today --tz Asia/Shanghai` with the user's actual time zone. For counts alone, add `--count-only`. Report the deduplicated `total` and each group's `count` from the first page.
+### Company overview
+
+For “今天公司里分享了什么？” or “What was shared today?”, run
+
+```sh
+yc --format json share overview --date today
+```
+
+For counts alone, add `--count-only`. The server selects the visible groups automatically. `overview` takes neither `--scope` nor `--others`. Read `received`, `sent` and the optional `others` from the response. Report the deduplicated `total` and each group's `count` from the first page.
 
 - Show `received` first, then `sent`. Give the count, time, sender and title. Omit the sender for outgoing items. Use the preview when no title exists.
 - With `others`, use the heading “Organization shares” and show “Other colleagues’ shares” as a third group. This group excludes the first two.
 - Without `others`, use “Shares involving me” and show only the first two groups. Do not infer an organization total or report a permission error.
 - Each group defaults to 20 items. If any group has `more=true`, repeat with the same filters and increment `--offset` by the page size. Both `--limit` and `--offset` apply to each group.
 
-For an explicit scope, use `list` or `count`. Even an administrator asking for everything they received wants the inbox.
+### Specific scope
+
+For an explicit scope, use `yc --format json share list` or `yc --format json share count`. Use `--scope received` for a colleague's shared summary or the user's inbox, including an administrator's own inbox.
 
 | Requested scope | Option |
 |---|---|
@@ -56,7 +66,7 @@ For an explicit scope, use `list` or `count`. Even an administrator asking for e
 | Visible to all members | `--scope public` |
 | Administrator review or another colleague's shares to third parties | `--scope organization` |
 
-Use `--sender` for a sender and `--keyword` for titles, senders or text bodies. File contents are excluded. Interpret dates in the user's time zone. The interval includes `--from` and excludes `--to`. For example, use `count --scope organization --date today --tz Asia/Shanghai` or `list --scope organization --sender "张三"`.
+Use `--sender` for a sender and `--keyword` for titles, senders or text bodies. File contents are excluded. The interval includes `--from` and excludes `--to`. For example, use `count --scope organization --date today` or `list --scope organization --sender "张三"`.
 
 For the latest N items use `list --limit N`. For complete coverage, retain scope and filters and advance `--offset` by the number processed while `more=true`. Report partial coverage if paging fails. When multiple candidates have the same name, ask the user to choose by sender and time.
 
