@@ -28,7 +28,7 @@ func addShareWrites(root *cobra.Command) {
 	f.String("data-id", "", "File ID from data list --source harness-records")
 	f.String("sha256", "", "Verify the selected upload against the SHA-256 from data list")
 	_ = f.MarkHidden("sha256") // Compatibility for scripts pinning a data ID.
-	f.String("artifact", "", "Path under the configured artifact directory, starting with / and omitting /home/admin")
+	f.String("artifact", "", "Artifact path starting with / and omitting the /home/admin prefix")
 	f.String("recording-name", "", "Exact recording title or name (searches phone and desktop)")
 	f.String("recording-id", "", "Recording ID for an existing summary")
 	f.String("source-type", "", "Recording source: mobile_app or capture_app")

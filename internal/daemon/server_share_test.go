@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -51,28 +52,59 @@ func TestShareArtifactRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("../outside", filepath.Join(allowed, "link")); err == nil {
-		if f, _, code := openArtifact(home, allowed, "/out/link"); f != nil || code != "FILE_ACCESS_DENIED" {
+		if f, _, code := openArtifact(home, "/out/link"); f != nil || code != "FILE_ACCESS_DENIED" {
 			t.Fatal("symlink escaped")
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Link(filepath.Join(home, "outside"), filepath.Join(allowed, "hardlink")); err != nil {
+			t.Fatal(err)
+		}
+		if f, _, code := openArtifact(home, "/out/hardlink"); f != nil || code != "FILE_ACCESS_DENIED" {
+			t.Fatal("hard link bypassed file checks")
 		}
 	}
 	alias := filepath.Join(home, "alias")
 	if err := os.Symlink(".", alias); err == nil {
-		if f, _, code := openArtifact(home, alias, "/alias/outside"); f != nil || code != "FILE_ACCESS_DENIED" {
+		if f, _, code := openArtifact(home, "/alias/outside"); f != nil || code != "FILE_ACCESS_DENIED" {
 			t.Fatal("symlinked root escaped")
 		}
 	}
-	for _, p := range []string{"", "out/a", "//out/a", "/home/admin/out/a", "/out/../outside", "https://example.com", "/out/a/"} {
-		if validArtifactPath(p) {
+	for _, p := range []string{"", "/", "out/a", "/home/admin/out/a", "https://example.com"} {
+		if artifactRelativePath(p) != "" {
 			t.Errorf("accepted %q", p)
 		}
 	}
-	for _, p := range []string{"/outside", "/out", "/out/missing"} {
-		if f, _, code := openArtifact(home, allowed, p); f != nil || code == "" {
-			t.Errorf("opened %q", p)
+	for _, p := range []string{"/out", "/../../etc/passwd", "/out/../.yoooclaw/credentials.json", "/out/../Context/private.txt"} {
+		if f, _, code := openArtifact(home, p); f != nil || code != "FILE_ACCESS_DENIED" {
+			t.Errorf("expected denial for %q, got %q", p, code)
 		}
 	}
-	if f, _, code := openArtifact(home, "", "/outside"); f != nil || code != "FILE_ACCESS_DENIED" {
-		t.Fatal("missing root")
+	for _, p := range []string{"/out/missing", "/missing/file"} {
+		if f, _, code := openArtifact(home, p); f != nil || code != "NOT_FOUND" {
+			t.Errorf("expected missing file for %q, got %q", p, code)
+		}
+	}
+}
+
+func TestShareArtifactWithoutDirectoryConfig(t *testing.T) {
+	home := t.TempDir()
+	for _, p := range []string{"/report.pdf", "/WuyingArtifacts/session/报告.pdf", "/workspace/output/result.md"} {
+		dest := filepath.Join(home, p[1:])
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dest, []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		f, size, code := openArtifact(home, "//tmp/./..//"+p[1:])
+		if code != "" || f == nil {
+			t.Fatalf("open %q: %s", p, code)
+		}
+		f.Close()
+		if size != 4 {
+			t.Fatalf("size = %d", size)
+		}
 	}
 }
 
@@ -90,7 +122,7 @@ func TestFileShareOutlivesRPC(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	for range 2 {
 		w := httptest.NewRecorder()
-		s.acceptArtifact(ctx, w, c, shareParams{RequestID: "req", FilePath: "/out/foo.pdf"}, transfercloud.Targets{Scope: "organization"}, home, dir)
+		s.acceptArtifact(ctx, w, c, shareParams{RequestID: "req", FilePath: "/out//work/../foo.pdf"}, transfercloud.Targets{Scope: "organization"}, home)
 		var result map[string]any
 		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 			t.Fatal(err)

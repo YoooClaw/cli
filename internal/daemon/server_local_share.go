@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -45,7 +44,7 @@ func (p LocalShare) ValidSource() bool {
 	if p.RecordingID != "" {
 		return p.SourceType == recording.SourceMobileApp || p.SourceType == recording.SourceCaptureApp
 	}
-	return p.SourceType == "" && (p.Artifact == "" || validArtifactPath(p.Artifact))
+	return p.SourceType == "" && (p.Artifact == "" || artifactRelativePath(p.Artifact) != "")
 }
 
 func (s *server) handleLocalShare(w http.ResponseWriter, r *http.Request, auth authResult) {
@@ -79,12 +78,7 @@ func (s *server) handleLocalShare(w http.ResponseWriter, r *http.Request, auth a
 			gatewayErr(w, "FILE_ACCESS_DENIED", "Check YOOOCLAW_SHARE_LABEL for this client")
 			return
 		}
-		root := os.Getenv("YOOOCLAW_SHARE_ROOT")
-		if root == "" {
-			gatewayErr(w, "FILE_ACCESS_DENIED", "Configure YOOOCLAW_SHARE_ROOT on the daemon first")
-			return
-		}
-		s.acceptArtifact(ctx, w, client, p, in.Targets, "/home/admin", root)
+		s.acceptArtifact(ctx, w, client, p, in.Targets, "/home/admin")
 	default:
 		dir := recordWorkspaceDir(s.ctx.Paths.Profile, s.cfg)
 		if len(set.Entries) != 1 || dir == "" {

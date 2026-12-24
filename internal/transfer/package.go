@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/YoooClaw/cli/internal/fsutil"
 	"github.com/YoooClaw/cli/internal/version"
 )
 
@@ -388,7 +389,7 @@ func safeFile(root, name string) (string, error) {
 			return "", fail("UNSAFE_PATH")
 		}
 		mode := info.Mode()
-		if mode&os.ModeSymlink != 0 || (!mode.IsRegular() && !mode.IsDir()) || (mode.IsRegular() && linkCount(info) > 1) {
+		if mode&os.ModeSymlink != 0 || (!mode.IsRegular() && !mode.IsDir()) || (mode.IsRegular() && fsutil.LinkCount(info) > 1) {
 			return "", fail("UNSAFE_PATH")
 		}
 	}

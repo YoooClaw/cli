@@ -89,7 +89,7 @@ func (s *server) handleShare(w http.ResponseWriter, r *http.Request, auth authRe
 		s.shareRecording(ctx, w, auth, p, c, to)
 		return
 	}
-	if !validArtifactPath(p.FilePath) {
+	if artifactRelativePath(p.FilePath) == "" {
 		gatewayErr(w, "INVALID_PARAMS", "A valid filePath is required")
 		return
 	}
@@ -97,17 +97,17 @@ func (s *server) handleShare(w http.ResponseWriter, r *http.Request, auth authRe
 		gatewayErr(w, "AUTH_REQUIRED", "Configure your organization credentials first")
 		return
 	}
-	// A tenant-specific artifact root must not be shared across unrelated profiles.
+	// Only the bound client may share artifacts when credentials are shared.
 	set := s.snapshotCreds()
 	if auth.scope() != "" && !artifactAllowed(auth.clientLabel, len(set.Entries)) {
-		gatewayErr(w, "FILE_ACCESS_DENIED", "No artifact directory is configured for this client")
+		gatewayErr(w, "FILE_ACCESS_DENIED", "Artifact sharing is not enabled for this client")
 		return
 	}
-	s.acceptArtifact(ctx, w, c, p, to, "/home/admin", os.Getenv("YOOOCLAW_SHARE_ROOT"))
+	s.acceptArtifact(ctx, w, c, p, to, "/home/admin")
 }
 
-func (s *server) acceptArtifact(ctx context.Context, w http.ResponseWriter, c shareCloud, p shareParams, to transfercloud.Targets, home, allowed string) {
-	file, size, code := openArtifact(home, allowed, p.FilePath)
+func (s *server) acceptArtifact(ctx context.Context, w http.ResponseWriter, c shareCloud, p shareParams, to transfercloud.Targets, home string) {
+	file, size, code := openArtifact(home, p.FilePath)
 	if code != "" {
 		gatewayErr(w, code, "Cannot read the specified artifact")
 		return
@@ -124,7 +124,7 @@ func (s *server) acceptArtifact(ctx context.Context, w http.ResponseWriter, c sh
 			return
 		}
 	}
-	s.acceptShareFile(ctx, w, c, transfercloud.ShareRequest{Targets: to, RequestID: p.RequestID, Name: path.Base(p.FilePath), Size: size}, file)
+	s.acceptShareFile(ctx, w, c, transfercloud.ShareRequest{Targets: to, RequestID: p.RequestID, Name: filepath.Base(file.Name()), Size: size}, file)
 }
 
 func artifactAllowed(label string, count int) bool {
@@ -180,67 +180,79 @@ func shareGatewayError(w http.ResponseWriter, err error) {
 	gatewayErr(w, string(code), message)
 }
 
-func validArtifactPath(p string) bool {
-	return len(p) > 1 && p[0] == '/' && p == path.Clean(p) && p != "/home/admin" && !strings.HasPrefix(p, "/home/admin/") &&
-		!strings.Contains(p, "\\") && !strings.ContainsFunc(p, unicode.IsControl) && utf8.ValidString(p)
+// Clean a relative path so that an attempted escape stays visible to os.Root
+// instead of silently selecting a different file inside the home directory.
+func artifactRelativePath(p string) string {
+	if !strings.HasPrefix(p, "/") || strings.Contains(p, "\\") || strings.ContainsFunc(p, unicode.IsControl) || !utf8.ValidString(p) {
+		return ""
+	}
+	rel := path.Clean(strings.TrimLeft(p, "/"))
+	if rel == "." || rel == "home/admin" || strings.HasPrefix(rel, "home/admin/") {
+		return ""
+	}
+	return rel
 }
 
-// Open relative to a pinned directory. A symlink cannot redirect an upload
-// outside the configured artifact tree, even if it changes after validation.
-func openArtifact(home, allowed, p string) (*os.File, int64, string) {
-	if !validArtifactPath(p) {
+// The App supplies the path after /home/admin. Pin the parent and open the
+// same regular file we inspected, without following links to other locations.
+func openArtifact(home, p string) (*os.File, int64, string) {
+	clean := artifactRelativePath(p)
+	if clean == "" {
 		return nil, 0, "INVALID_PARAMS"
 	}
 	const denied = "FILE_ACCESS_DENIED"
-	if !filepath.IsAbs(allowed) || filepath.Clean(allowed) != allowed || home == allowed {
+	rel := filepath.FromSlash(clean)
+	if !filepath.IsLocal(rel) {
 		return nil, 0, denied
 	}
-	dir, err := filepath.Rel(home, allowed)
-	if err != nil || !filepath.IsLocal(dir) {
+	// Context records have their own account-bound share path. Hidden files
+	// and directories include the daemon's credentials and private settings.
+	if clean == "Context" || strings.HasPrefix(clean, "Context/") || strings.Contains("/"+clean, "/.") {
 		return nil, 0, denied
 	}
-	rel, err := filepath.Rel(allowed, filepath.Join(home, filepath.FromSlash(p[1:])))
-	if err != nil || !filepath.IsLocal(rel) || rel == "." {
-		return nil, 0, denied
+	root, err := openArtifactParent(home, filepath.Dir(rel))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, 0, "NOT_FOUND"
 	}
-	root, err := openArtifactRoot(home, dir)
 	if err != nil {
 		return nil, 0, denied
 	}
 	defer root.Close()
-	info, err := root.Stat(rel)
+	name := filepath.Base(rel)
+	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, 0, "NOT_FOUND"
 	}
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, 0, denied
 	}
-	name := filepath.Base(rel)
 	if info.Size() < 1 || info.Size() > 1<<30 || utf8.RuneCountInString(name) > 255 || strings.TrimSpace(name) != name {
 		return nil, 0, "CONTENT_INVALID"
 	}
-	f, err := root.Open(rel)
+	f, err := root.Open(name)
 	if err != nil {
 		return nil, 0, denied
 	}
 	actual, err := f.Stat()
-	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(info, actual) || actual.Size() != info.Size() {
+	if err != nil || !actual.Mode().IsRegular() || fsutil.LinkCount(actual) > 1 || !os.SameFile(info, actual) || actual.Size() != info.Size() {
 		f.Close()
 		return nil, 0, denied
 	}
 	return f, actual.Size(), ""
 }
 
-// Pin the allowlisted directory one component at a time. Opening the
-// entire path relative to home would follow a symlink to a sibling tree.
-func openArtifactRoot(home, dir string) (*os.Root, error) {
+func openArtifactParent(home, dir string) (*os.Root, error) {
 	root, err := os.OpenRoot(home)
-	if err != nil {
-		return nil, err
+	if err != nil || dir == "." {
+		return root, err
 	}
 	for _, component := range strings.Split(dir, string(filepath.Separator)) {
 		info, err := root.Lstat(component)
-		if err != nil || !info.IsDir() {
+		if err != nil {
+			root.Close()
+			return nil, err
+		}
+		if !info.IsDir() {
 			root.Close()
 			return nil, os.ErrPermission
 		}
