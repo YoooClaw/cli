@@ -42,13 +42,14 @@ func (n StoredNotification) NeedsMemory() bool {
 
 // RawNotification 是手机端上报 / HTTP ingest 的原始通知。
 type RawNotification struct {
-	ID        string         `json:"id"`
-	App       string         `json:"app"`
-	Title     string         `json:"title"`
-	Body      string         `json:"body"`
-	Timestamp string         `json:"timestamp"`
-	Category  string         `json:"category,omitempty"`
-	Metadata  map[string]any `json:"metadata,omitempty"`
+	AppDisplayName string         `json:"appDisplayName,omitempty"`
+	ID             string         `json:"id"`
+	App            string         `json:"app"`
+	Title          string         `json:"title"`
+	Body           string         `json:"body"`
+	Timestamp      string         `json:"timestamp"`
+	Category       string         `json:"category,omitempty"`
+	Metadata       map[string]any `json:"metadata,omitempty"`
 }
 
 // PluginConfig 是存储层关心的配置子集。

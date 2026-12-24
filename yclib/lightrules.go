@@ -44,7 +44,7 @@ func (lr *LightRulesClient) Get(ctx context.Context, name string) (LightRule, er
 			return r, nil
 		}
 	}
-	return LightRule{}, newNotFound("规则不存在：" + name)
+	return LightRule{}, newNotFound("Rule not found: " + name)
 }
 
 // Create 创建规则。params 为规则字段（name / description / segments / matchRules 等，

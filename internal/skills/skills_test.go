@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -62,23 +61,9 @@ func TestList(t *testing.T) {
 	if !sort.StringsAreSorted(names) {
 		t.Errorf("skills should be sorted: %v", names)
 	}
-	want := []string{
-		"yoooclaw-context-query",
-		"yoooclaw-context-to-memory",
-		"yoooclaw-data",
-		"yoooclaw-data-transfer",
-		"yoooclaw-light",
-		"yoooclaw-media-generate",
-		"yoooclaw-todo",
-		"yoooclaw-tunnel-debug",
-		"yoooclaw-voice-hotwords",
-	}
-	if !reflect.DeepEqual(names, want) {
-		t.Errorf("bundled skills = %v, want %v", names, want)
-	}
 }
 
-func TestContextQueryDescriptionRoutesLiveNews(t *testing.T) {
+func TestContextQueryDescriptionScopesPersonalData(t *testing.T) {
 	t.Parallel()
 	bundled, err := List()
 	if err != nil {
@@ -91,6 +76,7 @@ func TestContextQueryDescriptionRoutesLiveNews(t *testing.T) {
 		for _, phrase := range []string{
 			"personal-history or local-sync signal",
 			"Route generic current-news or Internet-search requests to live web",
+			"上传记录", "Context", "saved files",
 		} {
 			if !strings.Contains(skill.Description, phrase) {
 				t.Errorf("context-query description missing %q", phrase)
@@ -99,6 +85,94 @@ func TestContextQueryDescriptionRoutesLiveNews(t *testing.T) {
 		return
 	}
 	t.Fatal("yoooclaw-context-query not found")
+}
+
+func TestContextQueryIncludesFileReads(t *testing.T) {
+	t.Parallel()
+	const root = "skills/yoooclaw-context-query/"
+	for file, phrases := range map[string][]string{
+		"SKILL.md":           {"references/data.md"},
+		"references/data.md": {"yc data list --source harness-records", "--cursor", "--tag", "yc data show", "yc data get", "yc data path", "yc data cat", "yc data usage"},
+	} {
+		raw, err := assets.SkillsFS.ReadFile(root + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, phrase := range phrases {
+			if !strings.Contains(string(raw), phrase) {
+				t.Errorf("%s missing %q", file, phrase)
+			}
+		}
+	}
+}
+
+func TestHotwordSkillLocalizesAppDirections(t *testing.T) {
+	t.Parallel()
+	body, err := assets.SkillsFS.ReadFile("skills/yoooclaw-voice-hotwords/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{
+		"`replyLanguage`, including both menu labels",
+		"我的-语音词库", "My Profile-Voice Vocabulary",
+	} {
+		if !strings.Contains(string(body), phrase) {
+			t.Errorf("hotword skill missing localization guidance %q", phrase)
+		}
+	}
+}
+
+func TestShareSkillScopes(t *testing.T) {
+	t.Parallel()
+	body, err := fs.ReadFile(assets.SkillsFS, "skills/yoooclaw-share/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, description := parseSkillMeta(string(body))
+	for _, trigger := range []string{"全组织", "收到", "发出", "根据分享内容", "分享给", "转发给"} {
+		if !strings.Contains(description, trigger) {
+			t.Errorf("missing share trigger %q", trigger)
+		}
+	}
+	// Keep the default date examples executable as written, without a fixed
+	// time zone or response fields passed as flags.
+	for _, command := range []string{
+		"yc --format json share count --scope received --category file --date today",
+		"yc --format json share overview --date today",
+	} {
+		if !strings.Contains(string(body), "\n"+command+"\n") {
+			t.Errorf("share skill missing standalone command %q", command)
+		}
+	}
+	for _, flag := range []string{
+		"references/send.md", "--category text", "--count-only", "received", "sent", "others",
+		"--scope organization", "--scope received", "--scope public",
+		"`id` as `<assetId>`", "`get <assetId>` to read `content`", "`download <assetId>`", "`path`",
+		"get <assetId> --organization", "download <assetId> --organization", "YOOOCLAW_SHARE_ADMIN_REQUIRED",
+	} {
+		if !strings.Contains(string(body), flag) {
+			t.Errorf("share skill missing %q", flag)
+		}
+	}
+}
+
+func TestShareSkillUsesNames(t *testing.T) {
+	t.Parallel()
+	body, err := fs.ReadFile(assets.SkillsFS, "skills/yoooclaw-share/references/send.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instructions := strings.ToLower(string(body))
+	for _, term := range []string{"--file-name", "--recording-name", "reshare --title", "--to-name", "--pick", "error.choices", "--confirm-all", "--request-id"} {
+		if !strings.Contains(instructions, term) {
+			t.Errorf("missing send guidance for %q", term)
+		}
+	}
+	for _, term := range []string{"sha256", "sha-256", "--data-id", "--recording-id", "--to "} {
+		if strings.Contains(instructions, term) {
+			t.Errorf("unnecessary manual parameter in send skill: %q", term)
+		}
+	}
 }
 
 func TestLightSkillRoutesScreenDisplay(t *testing.T) {
@@ -114,7 +188,7 @@ func TestLightSkillRoutesScreenDisplay(t *testing.T) {
 			break
 		}
 	}
-	if !strings.Contains(description, "硬件屏幕显示") {
+	if !strings.Contains(description, "device screen") {
 		t.Fatalf("yoooclaw-light description does not route screen display: %q", description)
 	}
 
@@ -122,7 +196,7 @@ func TestLightSkillRoutesScreenDisplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(skill), "硬件屏幕显示") ||
+	if !strings.Contains(string(skill), "device screen") ||
 		!strings.Contains(string(skill), "references/one-shot.md") {
 		t.Fatal("yoooclaw-light must route screen display to the one-shot reference")
 	}
@@ -137,7 +211,7 @@ func TestLightSkillRoutesScreenDisplay(t *testing.T) {
 	for _, required := range []string{
 		"`--title`",
 		"`--reason`",
-		"30 个字符以内",
+		"30 characters",
 		"展示请求已下发",
 		"`green-steady`",
 	} {
@@ -328,7 +402,7 @@ func TestResolveTargetAutoMultiple(t *testing.T) {
 func TestInstall(t *testing.T) {
 	t.Parallel()
 	target := filepath.Join(t.TempDir(), "skills")
-	results, installed, err := Install(target, false)
+	results, installed, err := Install(target, false, Personal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +419,7 @@ func TestInstall(t *testing.T) {
 	}
 
 	// 再次安装：全部 skipped
-	results2, _, err := Install(target, false)
+	results2, _, err := Install(target, false, Personal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +430,7 @@ func TestInstall(t *testing.T) {
 	}
 
 	// force：重新安装
-	results3, _, err := Install(target, true)
+	results3, _, err := Install(target, true, Personal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +444,7 @@ func TestInstall(t *testing.T) {
 func TestInstallMediaSkillIncludesScripts(t *testing.T) {
 	t.Parallel()
 	target := t.TempDir()
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{
@@ -418,7 +492,7 @@ func TestInstallRemovesDeprecatedBundledSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results, _, err := Install(target, false)
+	results, _, err := Install(target, false, Personal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,9 +508,10 @@ func TestInstallRemovesDeprecatedBundledSkills(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
-		"yoooclaw-notification-query": "已并入 yoooclaw-context-query",
-		"yoooclaw-lightrule-create":   "已并入 yoooclaw-light",
-		"yoooclaw-recordings-process": "此 Skill 已停止随 CLI 提供",
+		"yoooclaw-data":               "Merged into yoooclaw-context-query",
+		"yoooclaw-notification-query": "Merged into yoooclaw-context-query",
+		"yoooclaw-lightrule-create":   "Merged into yoooclaw-light",
+		"yoooclaw-recordings-process": "This skill is no longer bundled with the CLI",
 	} {
 		if removed[name] != want {
 			t.Errorf("%s removal reason = %q, want %q", name, removed[name], want)
@@ -449,7 +524,7 @@ func TestInstallRemovesDeprecatedBundledSkills(t *testing.T) {
 
 func TestInstallWritesAbsoluteSkillDirIntoMediaHook(t *testing.T) {
 	target := filepath.Join(t.TempDir(), `agent "skills" it's`)
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	settings := filepath.Join(t.TempDir(), "settings.json")
@@ -496,19 +571,16 @@ func TestInstallWritesAbsoluteSkillDirIntoMediaHook(t *testing.T) {
 
 func TestForceInstallPreservesWuyingCommand(t *testing.T) {
 	target := t.TempDir()
-	bundled, err := List()
-	if err != nil || len(bundled) == 0 {
+	_, installed, err := Install(target, true, Personal)
+	if err != nil || len(installed) == 0 {
 		t.Fatal(err)
 	}
-	if _, _, err := Install(target, true); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(target, bundled[0].Name, "SKILL.md")
+	path := filepath.Join(target, installed[0], "SKILL.md")
 	block := "<!-- yoooclaw-wuying-command:start -->\n'/custom/yc' --profile 'work'\n<!-- yoooclaw-wuying-command:end -->"
 	if err := os.WriteFile(path, []byte("old content\n"+block), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Install(target, true); err != nil {
+	if _, _, err := Install(target, true, Personal); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
@@ -522,7 +594,7 @@ func TestForceInstallPreservesWuyingCommand(t *testing.T) {
 
 func TestTransferFamiliarityReferenceInstalled(t *testing.T) {
 	target := t.TempDir()
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	p := filepath.Join(target, "yoooclaw-data-transfer", "references", "familiarize.md")
@@ -549,7 +621,7 @@ func TestMemoryRenamePreservesBindingAndRemovesOldRouter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(legacy, "SKILL.md"), []byte("old\n"+block), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Install(target, false); err != nil {
+	if _, _, err := Install(target, false, Personal); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
@@ -558,5 +630,31 @@ func TestMemoryRenamePreservesBindingAndRemovesOldRouter(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(target, "yoooclaw-context-to-memory", "SKILL.md"))
 	if err != nil || strings.Count(string(raw), block) != 1 {
 		t.Fatal("missing bound command", err)
+	}
+}
+
+func TestPersonalPreservesUnmanagedFiles(t *testing.T) {
+	t.Parallel()
+	target := t.TempDir()
+	if _, _, err := Install(target, true, Enterprise); err != nil {
+		t.Fatal(err)
+	}
+	custom := filepath.Join(target, "yoooclaw-knowledge", "SKILL.md")
+	extra := filepath.Join(target, "yoooclaw-share", "references", "notes.md")
+	for _, path := range []string{custom, extra} {
+		if err := os.WriteFile(path, []byte("private notes"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := Install(target, true, Personal); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{custom, extra} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != "private notes" {
+			t.Fatal(path, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(target, "yoooclaw-share", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatalf("share skill still active: %v", err)
 	}
 }

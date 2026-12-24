@@ -423,16 +423,14 @@ jobs:
             LOG_ARGS=(-20 "$CURRENT_TAG")
           fi
 
-          CHANGES=$(git log --no-merges --pretty=format:'%H' "${LOG_ARGS[@]}" | while read -r h; do
+          CHANGES=$(git log --no-merges --pretty=tformat:'%H' "${LOG_ARGS[@]}" | while read -r h; do
             subj=$(git log -1 --pretty=format:'%s' "$h")
-            if grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.].*)?$' <<< "$subj"; then
+            if grep -Eq '^(cli-)?[0-9]+\.[0-9]+\.[0-9]+([-.].*)?$' <<< "$subj"; then
               continue
             fi
             printf '• %s\n' "$subj"
             git log -1 --pretty=format:'%b' "$h" \
-              | grep -v -i -E '^(Co-Authored-By|Signed-off-by|Co-developed-by|Reviewed-by):' \
-              | sed '/^[[:space:]]*$/d' \
-              | sed 's/^/    /'
+              | awk 'NF && tolower($0) !~ /^(co-authored-by|signed-off-by|co-developed-by|reviewed-by):/ {print "    " $0}'
           done)
           [ -z "$CHANGES" ] && CHANGES="（无业务改动）"
 
@@ -444,9 +442,10 @@ jobs:
           INSTALL_FLAGS=""
           [ "$PRERELEASE" = "1" ] && INSTALL_FLAGS=" -s -- --version ${VERSION}"
 
+          WINDOWS_INSTALL_PINNED="& ([scriptblock]::Create((irm '${OSS_PUBLIC_URL}/${OSS_PREFIX}/v${VERSION}/installer/install.ps1'))) -Version ${VERSION}"
           WINDOWS_INSTALL_COMMAND="irm ${OSS_PUBLIC_URL}/${OSS_PREFIX}/install.ps1 | iex"
           if [ "$PRERELEASE" = "1" ]; then
-            WINDOWS_INSTALL_COMMAND="& ([scriptblock]::Create((irm '${OSS_PUBLIC_URL}/${OSS_PREFIX}/install.ps1'))) -Version ${VERSION}"
+            WINDOWS_INSTALL_COMMAND="$WINDOWS_INSTALL_PINNED"
           fi
 
           TEXT="🚀 @yoooclaw/cli ${CURRENT_TAG}（${CHANNEL}）已发布
@@ -454,8 +453,20 @@ jobs:
           📥 macOS / Linux 安装（阿里云 OSS）：
           curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/install.sh | sh${INSTALL_FLAGS}
 
-          📥 Windows PowerShell 安装（无需 Node/npm）：
+          📥 无影 / Claude · 个人版
+          curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env production --edition personal --force
+
+          📥 无影 / Claude · 企业版
+          curl -fsSL ${OSS_PUBLIC_URL}/${OSS_PREFIX}/v${VERSION}/installer/install-wuying.sh | sh -s -- --version ${VERSION} --skill claude --env production --edition enterprise --force
+
+          📥 Windows PowerShell · 仅安装 CLI
           ${WINDOWS_INSTALL_COMMAND}
+
+          📥 Windows PowerShell / Claude · 个人版
+          ${WINDOWS_INSTALL_PINNED} -Skill claude -Edition personal -Force
+
+          📥 Windows PowerShell / Claude · 企业版
+          ${WINDOWS_INSTALL_PINNED} -Skill claude -Edition enterprise -Force
 
           📝 改动（${RANGE}）：
           ${CHANGES}

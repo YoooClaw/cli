@@ -157,7 +157,7 @@ func TestCaptureRecordingGatewayPersistsBeforeNotifying(t *testing.T) {
 		t.Fatalf("Capture write leaked to mobile index: %+v", legacy)
 	}
 	logs, err := os.ReadFile(srv.logger.logFile)
-	if err != nil || !strings.Contains(string(logs), "写入受理: recordingId=meeting, sourceType=capture_app, audio_status=pending") ||
+	if err != nil || !strings.Contains(string(logs), "write accepted: recordingId=meeting, sourceType=capture_app, audio_status=pending") ||
 		!strings.Contains(string(logs), "[recording-status] meeting -> synced, sourceType=capture_app, audio_status=downloaded") {
 		t.Fatalf("missing Capture acceptance or download log: %s %v", logs, err)
 	}
@@ -398,6 +398,50 @@ func TestRecordingListWithAllSourcesMerges(t *testing.T) {
 	}
 	if second["recordingId"] != "mobile-id" || second["sourceType"] != recording.SourceMobileApp {
 		t.Fatalf("older entry = %+v", second)
+	}
+}
+
+func TestRecordingListKeywordOnlyMatchesVisibleNames(t *testing.T) {
+	srv, ts := newTestServer(t, "")
+	mobile := withRecordings(t, srv)
+	withCaptureRecordings(t, srv)
+	seedExportableRecording(t, mobile, "mobile", "phone-a")
+	seedExportableRecording(t, mobile, "other", "phone-b")
+	seedExportableRecording(t, srv.captureRecordingStorage, "capture", "phone-a")
+	if _, _, err := mobile.Rename("mobile", "客户 Project_100%"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := mobile.Rename("other", "客户 Project_100%"); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.captureRecordingStorage.SetTitle("capture", "客户 Project_100%"); err != nil {
+		t.Fatal(err)
+	}
+	list := func(body string) map[string]any {
+		t.Helper()
+		return asClient(t, http.MethodPost, ts.URL+"/gateway/recordings.list", "phone-a", body)
+	}
+	for _, tc := range []struct {
+		body  string
+		count int
+		id    string
+	}{
+		{`{"sourceType":"all","keyword":"  客户 prOjeCt_100%  "}`, 1, "mobile"},
+		{`{"sourceType":"all","keyword":"CAPT"}`, 1, "capture"},
+		{`{"sourceType":"capture_app","keyword":"客户"}`, 0, ""},
+		{`{"keyword":"capture"}`, 0, ""},
+		{`{"keyword":"mobile"}`, 0, ""},
+		{`{"sourceType":"all","keyword":"  "}`, 2, ""},
+		{fmt.Sprintf(`{"keyword":%q}`, strings.Repeat("字", 100)), 0, ""},
+	} {
+		data := gatewayData(t, list(tc.body))
+		items := data["recordings"].([]any)
+		if data["total"] != float64(tc.count) || len(items) != tc.count || (tc.count == 1 && items[0].(map[string]any)["recordingId"] != tc.id) {
+			t.Errorf("%s: %+v", tc.body, data)
+		}
+	}
+	if got := list(fmt.Sprintf(`{"keyword":%q}`, strings.Repeat("字", 101))); got["error"].(map[string]any)["code"] != "INVALID_PARAMS" {
+		t.Fatal(got)
 	}
 }
 

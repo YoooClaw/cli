@@ -6,9 +6,15 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 
+	"github.com/YoooClaw/cli/internal/config"
+	"github.com/YoooClaw/cli/internal/creds"
 	"github.com/YoooClaw/cli/internal/data"
+	"github.com/YoooClaw/cli/internal/paths"
 )
 
 var dataRecordMethods = []string{"data.capabilities", "data.list", "data.get", "data.content", "data.resolve", "data.upload.begin", "data.upload.chunk", "data.upload.status", "data.upload.commit", "data.upload.abort"}
@@ -61,6 +67,21 @@ func decodeDataBody(w http.ResponseWriter, r *http.Request, out any, limit int64
 	return true
 }
 
+// App records may omit capturedAt or send an unparsable device time. Keep
+// the strict timestamp contract for other data sources and unknown fields.
+func recordCapturedAt(raw json.RawMessage, m *data.Metadata, store *data.Store) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(raw, &m.CapturedAt); err != nil {
+		if store.Workspace == nil || m.Source != data.RecordSource {
+			return data.Error("INVALID_PARAMS", "invalid capturedAt")
+		}
+		m.CapturedAt = nil
+	}
+	return nil
+}
+
 // Public projections retain display metadata but never expose daemon filesystem paths.
 func publicDataObject(o data.Object) map[string]json.RawMessage {
 	b, _ := json.Marshal(o)
@@ -69,6 +90,70 @@ func publicDataObject(o data.Object) map[string]json.RawMessage {
 	delete(m, "blobPath")
 	return m
 }
+
+// Wuying images use either the original agent directory or a versioned
+// runner behind a stable executable symlink. An empty runner directory
+// left behind by an uninstall is not sufficient to enable migration.
+func wuyingRecordHost(root string) bool {
+	if info, err := os.Stat(filepath.Join(root, "opt/ac-linux-agent")); err == nil && info.IsDir() {
+		return true
+	}
+	info, err := os.Stat(filepath.Join(root, "opt/wuying-agent-runner/bin/wuying-agent-runner"))
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
+}
+
+func recordWorkspaceDir(profile string, cfg config.Config) string {
+	if profile != paths.DefaultProfile {
+		return ""
+	}
+	if enabled := cfg.Data.ContextRecords; enabled != nil {
+		if !*enabled {
+			return ""
+		}
+	} else if runtime.GOOS != "linux" || !wuyingRecordHost("/") {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return ""
+	}
+	return filepath.Join(home, "Context")
+}
+
+// LocalRecordWorkspace resolves the same owner and migration identity as the
+// App without a daemon connection. Never choose between multiple accounts.
+func LocalRecordWorkspace(profile string, cfg config.Config) *data.Workspace {
+	dir := recordWorkspaceDir(profile, cfg)
+	if dir == "" {
+		return nil
+	}
+	entries := creds.ResolveAPIKeyEntries().Entries
+	if len(entries) != 1 || entries[0].Label == "" || entries[0].Key == "" {
+		return nil
+	}
+	entry := entries[0]
+	return &data.Workspace{Dir: dir, Label: entry.Label, Identity: dataIdentity(entry.Label, entry.Key, cfg)}
+}
+
+// Context belongs to the workspace owner, not every key that can reach the
+// daemon. Leave secondary clients, profiles and generic data on their private store.
+func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
+	dir := recordWorkspaceDir(s.ctx.Paths.Profile, s.cfg)
+	if dir == "" {
+		return
+	}
+	if a.scope() != "" {
+		set := s.snapshotCreds()
+		if len(set.Entries) != 1 || set.Entries[0].Label != a.clientLabel || set.Entries[0].Key == "" {
+			return
+		}
+	}
+	store.Workspace = &data.Workspace{Dir: dir, Label: a.clientLabel, Cache: s.recordCache}
+	if s.wakeRecordMigration != nil && a.scope() != "" {
+		store.Workspace.Identity = s.dataImportIdentity(a.clientLabel)
+	}
+}
+
 func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a authResult) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
@@ -76,6 +161,7 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 		return
 	}
 	store := s.dataStore()
+	s.bindRecordWorkspace(store, a)
 	method := strings.TrimPrefix(r.URL.Path, "/gateway/")
 	respond := func(v any) { writeJSON(w, 200, map[string]any{"ok": true, "data": v}) }
 	// Remote reads are strictly client-owned, including historical shared labels.
@@ -114,7 +200,7 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 			writeDataError(w, data.Error("INVALID_PARAMS", "limit must be 1..50"))
 			return
 		}
-		f := data.Filter{Source: b.Source, Type: b.Type, From: b.From, To: b.To, Query: b.Query, Tags: b.Tags, Cursor: b.Cursor, Limit: b.Limit, Scope: a.scope()}
+		f := data.Filter{Source: b.Source, Type: b.Type, From: b.From, To: b.To, RecordQuery: strings.TrimSpace(b.Query), Tags: b.Tags, Cursor: b.Cursor, Limit: b.Limit, Scope: a.scope()}
 		if a.scope() != "" {
 			f.Client = a.clientLabel
 		}
@@ -137,12 +223,12 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 		if !decodeDataBody(w, r, &b, 4096) {
 			return
 		}
-		o, e := owned(b.ID)
-		if e != nil {
-			writeDataError(w, e)
-			return
-		}
 		if method == "data.get" {
+			o, e := owned(b.ID)
+			if e != nil {
+				writeDataError(w, e)
+				return
+			}
 			respond(publicDataObject(o))
 			return
 		}
@@ -186,14 +272,21 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 		}
 		respond(map[string]any{"object": object, "upload": u, "import": job})
 	case "data.upload.begin":
-		var b data.UploadRequest
+		var b struct {
+			data.UploadRequest
+			Captured json.RawMessage `json:"capturedAt"`
+		}
 		if !decodeDataBody(w, r, &b, 128<<10) {
+			return
+		}
+		if err := recordCapturedAt(b.Captured, &b.Metadata, store); err != nil {
+			writeDataError(w, err)
 			return
 		}
 		if b.Source == "" {
 			b.Source = "relay"
 		}
-		st, e := data.NewUploads(store).Begin(b, a.clientLabel, s.dataImportIdentity(a.clientLabel))
+		st, e := data.NewUploads(store).Begin(b.UploadRequest, a.clientLabel, s.dataImportIdentity(a.clientLabel))
 		if e != nil {
 			writeDataError(w, e)
 			return

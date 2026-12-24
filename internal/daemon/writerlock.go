@@ -51,15 +51,15 @@ func PrecheckStartFor(p paths.Paths, opts StartOpts) error {
 func checkWriterLock(p paths.Paths) error {
 	held, owner, err := WriterLockStatus(p)
 	if err != nil {
-		return errs.New(errs.CodeStorageUnavailable, "无法检查 hermes 插件写者锁："+err.Error()).
-			WithHint("检查 writer.lock 的权限后重试；在锁状态未知时不会启动 standalone daemon")
+		return errs.New(errs.CodeStorageUnavailable, "Cannot inspect Hermes plugin writer lock: "+err.Error()).
+			WithHint("Check writer.lock permissions before retrying. Standalone startup requires a known lock state")
 	}
 	if !held {
 		return nil
 	}
 	return errs.New(errs.CodeDaemonDisabledByPlugin,
-		"通知存储由 "+owner+" 独占，standalone daemon 已禁用").
-		WithHint("停用 hermes 插件后重试；插件运行期间的通知采集由插件直写完成")
+		"Notification store held exclusively by "+owner+"; standalone daemon disabled").
+		WithHint("Disable the Hermes plugin before retrying. It writes notifications directly while active")
 }
 
 // WriterLockStatus reports whether the profile writer lock is currently held
@@ -80,14 +80,14 @@ func WriterLockStatus(p paths.Paths) (held bool, owner string, err error) {
 func writerLockOwnerHint(path string) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "hermes 插件"
+		return "Hermes plugin"
 	}
 	var meta struct {
 		Owner string `json:"owner"`
 		PID   int    `json:"pid"`
 	}
 	if json.Unmarshal(raw, &meta) != nil || meta.Owner == "" {
-		return "hermes 插件"
+		return "Hermes plugin"
 	}
 	hint := meta.Owner
 	if meta.PID > 0 {

@@ -111,7 +111,7 @@ func Rules(base, method string, body map[string]any) (map[string]any, *Err) {
 		return map[string]any{"ok": true, "id": deleted, "name": deleted, "deleted": true}, nil
 
 	default:
-		return nil, &Err{Code: "YOOOCLAW_NOT_FOUND", Message: "未知路径：/gateway/" + method, Status: 404}
+		return nil, &Err{Code: "YOOOCLAW_NOT_FOUND", Message: "Unknown path: /gateway/" + method, Status: 404}
 	}
 }
 
@@ -134,7 +134,7 @@ func Send(base string, body map[string]any, host, apiKey string, logger light.Lo
 	case asString(body["preset"]) != "":
 		preset, ok := light.LookupPreset(asString(body["preset"]))
 		if !ok {
-			return nil, &Err{Code: "YOOOCLAW_NOT_FOUND", Message: "未知预设：" + asString(body["preset"]), Status: 404}
+			return nil, &Err{Code: "YOOOCLAW_NOT_FOUND", Message: "Unknown preset: " + asString(body["preset"]), Status: 404}
 		}
 		segments = preset.Segments
 		if body["repeat"] == nil && body["repeat_times"] == nil {
@@ -144,7 +144,7 @@ func Send(base string, body map[string]any, host, apiKey string, logger light.Lo
 	case asString(body["rule"]) != "":
 		rule := lightrule.Get(base, asString(body["rule"]))
 		if rule == nil {
-			return nil, &Err{Code: "YOOOCLAW_NOT_FOUND", Message: "灯效规则不存在：" + asString(body["rule"]), Status: 404}
+			return nil, &Err{Code: "YOOOCLAW_NOT_FOUND", Message: "Lighting rule not found: " + asString(body["rule"]), Status: 404}
 		}
 		segments = rule.Segments
 		if body["repeat"] == nil && body["repeat_times"] == nil {
@@ -156,7 +156,7 @@ func Send(base string, body map[string]any, host, apiKey string, logger light.Lo
 		rt := float64(1)
 		repeatInput = light.RepeatInput{RepeatTimes: &rt}
 	default:
-		return nil, &Err{Code: "INVALID_PARAMS", Message: "需要 segments / preset / rule 之一", Status: 400}
+		return nil, &Err{Code: "INVALID_PARAMS", Message: "Provide segments, preset, or rule", Status: 400}
 	}
 
 	return light.SendLightEffect(host, apiKey, segments, repeatInput, reason, title, logger), nil

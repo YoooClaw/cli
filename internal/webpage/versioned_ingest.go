@@ -97,7 +97,7 @@ func (v versionedIngest) run() (IngestResult, Entry, bool, error) {
 
 	chain, err := BuildChain(v.dir, v.urlHash, out.relativePath)
 	if err != nil {
-		return IngestResult{}, Entry{}, true, fmt.Errorf("重算版本链失败：%w", err)
+		return IngestResult{}, Entry{}, true, fmt.Errorf("Cannot recompute version chain: %w", err)
 	}
 	if err := writeChain(v.dir, chain); err != nil {
 		return IngestResult{}, Entry{}, true, err
@@ -143,12 +143,12 @@ func (v versionedIngest) run() (IngestResult, Entry, bool, error) {
 		result.ChangedRatio = &ratio
 	}
 
-	verb := map[ingestMode]string{modeUnchanged: "内容未变化", modeOverwrite: "补录", modeCreate: "新版本"}[mode]
+	verb := map[ingestMode]string{modeUnchanged: "Content unchanged", modeOverwrite: "Backfilled", modeCreate: "New version"}[mode]
 	if mode == modeOverwrite && tracking == TrackingOff {
 		// R1 与 R4 落盘动作相同，但原因不同；日志分开写，排查时才看得出是开关还是合并窗口。
-		verb = "追踪已关，覆盖"
+		verb = "Tracking disabled; replaced"
 	}
-	v.logger.Info(fmt.Sprintf("web-page[%s] %s：v%d（第 %d 次收藏）", hash8, verb, chain.LatestVersion, entry.CaptureCount))
+	v.logger.Info(fmt.Sprintf("web-page[%s] %s: v%d (capture %d)", hash8, verb, chain.LatestVersion, entry.CaptureCount))
 	return result, entry, true, nil
 }
 
@@ -291,7 +291,7 @@ func (v versionedIngest) relink(version int, links linkTarget) {
 		}
 	}
 	if err != nil {
-		v.logger.Warn(fmt.Sprintf("web-page[%s] 回写 v%d 指针失败：%v", links.hash8, version, err))
+		v.logger.Warn(fmt.Sprintf("web-page[%s] cannot update v%d pointer: %v", links.hash8, version, err))
 	}
 }
 
@@ -303,7 +303,7 @@ func startChain(dir string, entry *Entry) error {
 	}
 	front, body, ok := splitDocument(doc)
 	if !ok {
-		return fmt.Errorf("首份正文缺少 frontmatter")
+		return fmt.Errorf("Initial document lacks frontmatter")
 	}
 	capturedAt := frontString(front, "capturedAt")
 	meta := versionMeta{
@@ -339,11 +339,11 @@ func startChain(dir string, entry *Entry) error {
 // 关掉追踪不删历史，已有版本留着，之后的收藏按 R1 覆盖最新版（§3.2）。
 func SetTracking(dir, hash, tracking, scope string) (Entry, bool, error) {
 	if !ValidTracking(tracking) {
-		return Entry{}, false, invalid("tracking 只接受 auto / on / off")
+		return Entry{}, false, invalid("tracking must be auto, on, or off")
 	}
 	query := strings.ToLower(strings.TrimSpace(hash))
 	if len(query) < 8 {
-		return Entry{}, false, invalid("hash 至少 8 位")
+		return Entry{}, false, invalid("hash must have at least 8 characters")
 	}
 
 	writeMu.Lock()

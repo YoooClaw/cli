@@ -98,9 +98,9 @@ def pre_tool(payload):
     if background is None:
         return None
     if inp.get("run_in_background") or background:
-        reason = "视频任务禁止主动后台执行。移除 run_in_background、nohup 或 &，前台等待原进程；不要重复提交已创建的任务。"
+        reason = "Run the original video task in the foreground. Remove run_in_background, nohup, or &. Do not resubmit an existing task."
     elif inp.get("timeout") != 1200000:
-        reason = "执行视频脚本必须设置 Bash timeout: 1200000（20 分钟）。请修改工具参数后重试；本次命令尚未执行。"
+        reason = "Set the Bash timeout to 1200000 milliseconds (20 minutes) and retry. The command has not run."
     else:
         session = payload.get("session_id")
         if not session:
@@ -134,7 +134,7 @@ def stop(payload):
         if phase == "ended" and (data.get("exit_code") != 0 or
                                   data.get("status") not in ("PENDING", "RUNNING", "QUEUED")):
             continue
-        task = data.get("task_id") or "尚未取得任务 ID（先核实提交结果，不重新提交）"
+        task = data.get("task_id") or "Task ID unavailable; verify submission before retrying"
         if time.time() >= data.get("deadline", 0):
             expired.append(str(task))
             continue
@@ -144,15 +144,15 @@ def stop(payload):
                 os.kill(data["pid"], 0)
             except (OSError, KeyError, TypeError):
                 alive = False
-        pending.append(str(task) + ("：原进程 PID " + str(data["pid"]) + " 仍在运行，必须持续等待原执行任务，不能另开 query"
-                                    if alive else "：原等待进程已结束，必须用原任务 ID 执行 query 并等待，不能重新 generate"))
+        pending.append(str(task) + (": original process PID " + str(data["pid"]) + " is running. Continue waiting on that process."
+                                    if alive else ": the original process exited. Run query with the original task ID and wait without submitting another generation."))
     if pending:
         # stop_hook_active is not task completion. Never release a live task merely
         # because this hook has already requested a continuation.
-        return {"decision": "block", "reason": "视频任务尚未完成：\n" + "\n".join(pending) +
-                "。不要只报告进度就结束本轮，也不能承诺结束后自动通知。请等待完成、明确失败或等待上限到达。"}
+        return {"decision": "block", "reason": "Video task still pending:\n" + "\n".join(pending) +
+                " Wait for completion, explicit failure, or polling expiry before finishing."}
     if expired:
-        return {"systemMessage": "视频等待已达到上限，请如实报告最后状态和任务 ID，不声称生成失败或后台自动通知：" + "、".join(expired)}
+        return {"systemMessage": "Polling window expired. Report the last status and task ID: " + ", ".join(expired)}
     return None
 
 
@@ -163,7 +163,7 @@ def main():
         if result:
             print(json.dumps(result, ensure_ascii=False))
     except Exception as exc:
-        print(json.dumps({"systemMessage": "媒体等待 Hook 校验异常：" + type(exc).__name__}, ensure_ascii=False))
+        print(json.dumps({"systemMessage": "Media wait hook validation error: " + type(exc).__name__}, ensure_ascii=False))
     return 0
 
 

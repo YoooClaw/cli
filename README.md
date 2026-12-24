@@ -62,6 +62,12 @@ It installs `yoooclaw.exe` / `yc.exe` under `%LOCALAPPDATA%\YoooClaw\bin` and ad
 & ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.19.0 -Force
 ```
 
+Omit `-Skill` to install only the CLI. Add `-Skill claude` or `-Skill codex` to install Skills. Without `-Edition`, a fresh installation defaults to personal and upgrades keep the current edition. Use `-Edition personal` to switch back to personal. This example installs enterprise Skills for Claude.
+
+```powershell
+& ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Skill claude -Edition enterprise -Force
+```
+
 If a legacy global npm installation is detected, the installer first verifies the new native CLI and then runs `npm uninstall -g @yoooclaw/cli`. Pass `-KeepNpm` to retain it. An npm cleanup failure never rolls back a verified native installation.
 
 Windows stores credentials in plaintext at `~/.yoooclaw/credentials.json`. `yoooclaw doctor` reports this, and the daemon supports graceful shutdown over HTTP.
@@ -108,6 +114,8 @@ curl -fsSL https://artifact.yoooclaw.com/cli/install-wuying.sh \
   | sh -s -- --api-key "$YOOOCLAW_API_KEY" --skill codex --env development --force
 ```
 
+**New installations default to personal. Manual and automatic upgrades keep the current edition.** With either shell installer, add `--edition enterprise` after `--skill claude` or `--skill codex` to select enterprise, or `--edition personal` to switch back to personal.
+
 Current CLI releases accept `claude` and `codex` for `--skill`. The value is passed directly to the CLI Skill adapter, so the installer will not need a workflow change when a DeepSeek Harness adapter is added. `--env` accepts `development`, `test`, or `production`; it defaults to `PHONE_NOTIFICATIONS_ENV`, then `production`, and is persisted in the profile for systemd-launched daemons. The live script installs the CLI release that shipped it by default — always a stable one, since prereleases never overwrite the live scripts or the `latest` marker — and also accepts `--version` (the only way to install a prerelease), `--dir`, `--profile`, and `--modify-path`. It never prints the API key and writes it through stdin to the shared `0600` credentials file; reference an environment variable as above to keep the plaintext value out of shell history.
 
 > `yc update check` checks account eligibility and schedules an offered update in the running standalone daemon, no earlier than ten minutes later. `yc update check --check-only` and `yc update self` only query eligibility. `yc update install` starts a detached installer. An API key is required.
@@ -150,22 +158,30 @@ yoooclaw skills install
 The CLI ships with [built-in Skills](skills/). After installing the CLI, list the Skills in your version and run the install command for the agent you use.
 
 ```sh
-yoooclaw skills list
-yoooclaw skills install --agent codex    # Codex
-yoooclaw skills install --agent claude   # Claude Code
+yoooclaw skills list --agent claude
+yoooclaw skills list --edition enterprise                     # Preview without saving
+yoooclaw skills install --agent codex                         # Personal on first install
+yoooclaw skills install --agent claude --edition enterprise --force
+yoooclaw skills install --agent claude --force                # Keep enterprise
+yoooclaw skills install --agent claude --edition personal --force
 ```
 
-Use `yoooclaw skills targets` to see the installation directories. After upgrading the CLI, rerun the install command for the same agent with `--force`, then restart the agent session.
+Use `yoooclaw skills targets` to see the installation directories. Each directory keeps its own choice in `.yoooclaw-skills.json`. Older installations without this file default to personal even if they include enterprise Skills. Enterprise adds `yoooclaw-share` and `yoooclaw-knowledge`. Choosing personal removes CLI-managed copies of these two Skills. Both editions share the remaining Skills, CLI commands and RPC methods.
+
+When adding a Skill, list its directory name once in [skills/manifest.json](skills/manifest.json). Both editions include `shared`. Use `personal` or `enterprise` for an edition-specific Skill. CI checks for missing, duplicate and unknown entries.
+
+OTA refreshes Claude Skills using the saved edition. After a manual upgrade, rerun the install command for the same target with `--force`, then restart the agent session.
 
 | Skill                           | Description |
 | ------------------------------- | ----------- |
 | `yoooclaw-media-generate`     | Generates images and videos up to 30 seconds with Python 3; reads `MODEL_PROXY_API_KEY` from `~/.config/yoooclaw/credentials` |
-| `yoooclaw-context-query`        | The sole query Skill for fresh notifications, calendars, location history, health statistics, voice input, recordings/transcripts, captured web pages, synchronized images, and cross-source local context |
+| `yoooclaw-context-query`        | Queries App uploads, saved files, notifications, schedules, locations, health, voice input, recordings, captured pages and synced images across sources |
 | `yoooclaw-context-to-memory` | Distills notifications, calendars, locations, health snapshots, and web pages into attributed persistent memory; confirms exact batches after verification |
+| `yoooclaw-knowledge`            | Answers questions from your organization's knowledge base, citing sources when useful, through `yoooclaw knowledge` |
 | `yoooclaw-voice-hotwords`       | Lists, adds, and removes cloud speech-recognition hotwords |
 | `yoooclaw-light`                | Plays one-shot light effects and manages persistent “notification → light effect” rules through the standalone CLI |
-| `yoooclaw-todo`                 | Query, create, edit, complete / reopen and delete personal todos; default for generic schedule / todo requests, confirms before deletion |
-| `yoooclaw-data`                 | Stores files, text, and binary data and finds saved items by metadata, tags, source, or time |
+| `yoooclaw-todo`                 | Manages personal App todos and queries the selected list or item |
+| `yoooclaw-share`                | Sends, forwards and queries enterprise shares, reads text and downloads files |
 | `yoooclaw-data-transfer`        | Migrates data via OSS task IDs or local packages (notifications, recordings, web pages, optional audio/images) between environments; packages interoperate with the OpenClaw plugin `ntf transfer` |
 | `yoooclaw-tunnel-debug`         | Debugs auth, daemon, ingest, Relay WebSocket, and phone-side synchronization failures (🟡) |
 
@@ -471,6 +487,18 @@ Audio downloads reuse the Alibaba Cloud OSS Go SDK v2 multipart downloader (8 Mi
 
 Recording config lives under the current profile at `recordings/asr-config.json`. `recording events` merges the `mobile_app` stream at `recordings/state/events.jsonl` and the `capture_app` stream at `voice/recordings/state/events.jsonl`, sorted by event time; every event carries `sourceType`, so merged results stay attributable to their source. Files under `transcripts/` / `summaries/` follow the naming convention `<YYYYMMDDHH>_<title>_<id>.md`, so filename order is chronological (files written before an upgrade keep their old names — no bulk migration). Recordings ingested via `/gateway/recordings.*` are tagged with the `clientLabel` of the api-key that wrote them, and the read side (`recording list/status/events`) is scoped the same way — a client connected over a Relay tunnel or a specific api-key only sees its own recordings, while loopback / gateway-token requests are unrestricted; `synced-web-page` and its endpoints follow the same scoping.
 
+### Sharing through Relay
+
+Use `yc share overview --date today` to group received and sent shares. Organization administrators also see `others` for shares outside those two groups. The inbox uses first delivery time. Sent and organization views use creation time. Totals count each share ID once across all pages. `--limit` (default 20) and `--offset` apply per group. Add `--count-only` to omit items.
+
+Use `yc share list --date today` for incoming enterprise shares, `yc share count --scope sent` for a count, and `yc share get <assetId>` for content. Administrators can run `yc share list --scope organization` or `yc share count --scope organization` for all shares in their organization, including direct shares. Pass `--organization` to `get` and `download` for those results. Use `--scope public` for shares sent to everyone. Use `yc share list --keyword Acme` to search titles, sender names and text messages. File contents are excluded. Use `--recipients` to see the audience without the body. `yc share download <assetId>` returns a verified temporary file path or saves to a new file with `--output`. `yc share status <requestId>` requires the Pixiu agent task lookup endpoint. These commands run without the daemon.
+
+Send an upload with `yc share send --file-name 'quote.pdf' --to-name 'Alex'`, a recording summary with `yc share send --recording-name 'Weekly meeting' --to-name 'Alex'`, or a received share with `yc share reshare --title 'Training guide' --to-name 'Alex'`. The CLI verifies file contents automatically. For duplicate names, choose from the returned matches and repeat with `--pick CODE`. Administrators can review all shares. Use `--scope organization` for administrators alone. Use `--scope all --confirm-all` only after the user has confirmed the content and the entire audience. Local files and recording summaries require the daemon. Only `completed` confirms success. See [sending and retries](skills/yoooclaw-share/references/send.md).
+
+For the App, both shares require an app-generated `requestId` (UUID). Reuse it with the same payload on retry. A new share gets a new ID. Changed parameters return `REQUEST_CONFLICT`. `recordings.share` requires a `recordingId` and a `sourceType` of `mobile_app` or `capture_app`. It shares only the Markdown summary. Post to `/api/message/messageBridge/send` with `path` set to `gateway/recordings.share` or `gateway/files.share` and a JSON string in `payload`. Parse `data.body` and check `ok`. Set `shareScope` to `organization` for administrator review, `members` for named recipients, or `all` for the entire organization. Only `members` takes a `shareTo` list (1–100 entries). Administrators can review all shares. Forward received assets directly through Pixiu.
+
+To enable `files.share`, configure the daemon with `YOOOCLAW_SHARE_ROOT` pointing to a dedicated directory such as `/home/admin/workspace/output`. In profiles with multiple credentials, bind the directory to its Relay client with `YOOOCLAW_SHARE_LABEL`. For this example, pass `filePath` as `/workspace/output/report.pdf` and a new UUID as `requestId`. Retry the same request with the same UUID. The RPC confirms acceptance. Poll `GET /pixiu/app/v1/share-tasks/{requestId}` for the final result. The daemon needs temporary disk space for a private file copy. Multipart retries and STS renewal work within the running task only.
+
 ### Health Data Ingest
 
 `POST /health-data` accepts platform-neutral daily snapshots (`schemaVersion: 3`) through existing ingest authentication. `/health` advertises `health-data-daily-v3`. Relay uses `path: "health-data"` and the JSON string as `payload` of `/api/message/messageBridge/send`.
@@ -630,6 +658,7 @@ Save immutable raw bytes without parsing, execution, rendering, or automatic clo
 yc data put ./report.pdf --title 'Quarterly report' --tag finance
 cat notes.md | yc data put - --name notes.md --mime text/markdown --tag meeting
 yc data put --text 'Release decision' --source agent --meta '{"project":"demo"}'
+yc data list --source harness-records --format json
 yc data list --tag finance --type pdf --format json
 yc data show OBJECT_ID
 yc data get OBJECT_ID --out ./copy.pdf
@@ -643,11 +672,11 @@ yc data gc
 
 `put`, `rm`, and `gc` require an already-running daemon (`yc daemon start`); reads work offline. `get` requires a new output path; `cat` refuses binary terminal output unless `--force`. Each write creates a new UUID object; SHA-256 blobs deduplicate. `--idempotency-key` retries return the same object for the same bytes and conflict for different bytes, scoped to client identity. `--meta` accepts a JSON object or `@file`; `--max-bytes` adds a client-side limit.
 
-List filters: `--type`, repeatable `--tag` (AND), `--source`, `--client`, `--from`, `--to`, `--query`, `--limit` (1–500), `--cursor`. Time bounds are inclusive RFC3339 (date-only means midnight UTC). Query searches metadata and at most 2 KiB UTF-8 preview. Follow `nextCursor` with unchanged filters.
+List filters: `--type`, repeatable `--tag` (AND), `--source`, `--client`, `--from`, `--to`, `--query`, `--limit` (1–500), `--cursor`. Time bounds are inclusive RFC3339 (date-only means midnight UTC). On a bound desktop, the default list combines private saves and Context files. Search matches metadata and up to 2 KiB of preview. With `--source harness-records`, search App records by title, attachment name or text message body. Follow `nextCursor` with unchanged filters.
 
 Configuration defaults: `data.maxObjectBytes=33554432` (32 MiB; hard ceiling 64 MiB), `data.maxInlineBytes=524288` (512 KiB), `data.quotaBytes=1073741824` (1 GiB), `data.retentionDays=null`. Positive retention days expire by creation time at startup and writes. Quota/usage count physical deduplicated blobs, including unreferenced blobs until GC. Direct HTTP accepts raw `POST /data` with metadata query parameters and optional `Idempotency-Key`; list/show/download/delete use `GET /data`, `GET /data/{id}`, `GET|HEAD /data/{id}/content`, `DELETE /data/{id}`. Owner-only `POST /data/gc?dryRun=true` handles cleanup. Relay `data.write` (`POST /gateway/data.write`) accepts metadata plus `contentBase64`; raw `/data` routes remain unavailable over Relay; the bounded record API provides history and content reads. Downloads always use attachment/octet-stream, nosniff, sandbox CSP and no-store.
 
-Gateway/local writes use `clientLabel=local`; API keys/Relay see only their own label plus shared legacy objects. Content is stored under `<profile>/data/` with directory/file permissions 0700/0600, **without encryption: do not store highly sensitive secrets**. Data is excluded from sync, memory, and transfer. `daemon status` reports usage and capability `data`; `doctor` checks directory access and index validity. See [data skill](skills/yoooclaw-data/SKILL.md).
+Gateway/local writes use `clientLabel=local`; API keys/Relay see only their own label plus shared legacy objects. Private saves are stored under `<profile>/data/` with directory/file permissions 0700/0600, **without encryption: do not store highly sensitive secrets**. Data is excluded from sync, memory, and transfer. `daemon status` reports usage and capability `data`; `doctor` checks directory access and index validity. See [file queries](skills/yoooclaw-context-query/references/data.md).
 
 For larger files already uploaded through the existing OSS upload flow, use asynchronous **OSS import**:
 

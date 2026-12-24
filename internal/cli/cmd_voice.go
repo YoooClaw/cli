@@ -14,15 +14,15 @@ import (
 
 const (
 	defaultUnfilteredVoiceWindow = 72 * time.Hour
-	defaultVoiceRangeNotice      = "未提供任何筛选条件，已默认返回最近 3 天（72 小时）的语音输入历史；如需全部历史，请使用 --all。"
+	defaultVoiceRangeNotice      = "Showing voice input from the last 72 hours by default. Use --all for the full history."
 	defaultVoiceAppsWindow       = 7 * 24 * time.Hour
-	defaultVoiceAppsRangeNotice  = "未提供时间范围，已默认返回最近 7 天出现过的 App；如需全部历史，请使用 --all。"
+	defaultVoiceAppsRangeNotice  = "Showing apps used in the last 7 days by default. Use --all for the full history."
 )
 
 func newVoiceCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "voice",
-		Short: "查询本机语音输入历史，管理云端识别热词",
+		Short: "Query local voice input history and manage cloud recognition hotwords",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
@@ -31,16 +31,16 @@ func newVoiceCmd() *cobra.Command {
 
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "按时间倒序列出语音输入历史 🟢",
+		Short: "List voice input history, newest first 🟢",
 		Args:  cobra.NoArgs,
 		RunE:  run(voiceList),
 	}
 	addVoiceHistoryFlags(list)
-	list.Flags().Bool("all", false, "无其他筛选条件时明确查询全部已保存历史")
+	list.Flags().Bool("all", false, "Query all saved history when no other filters are set")
 
 	search := &cobra.Command{
 		Use:   "search <keyword>",
-		Short: "搜索语音输入最终上屏文本 🟢",
+		Short: "Search final dictated text 🟢",
 		Args:  cobra.ExactArgs(1),
 		RunE:  run(voiceSearch),
 	}
@@ -48,40 +48,40 @@ func newVoiceCmd() *cobra.Command {
 
 	show := &cobra.Command{
 		Use:   "show <voice_id>",
-		Short: "查看一条完整语音输入历史 🟢",
+		Short: "Show a complete voice input entry 🟢",
 		Args:  cobra.ExactArgs(1),
 		RunE:  run(voiceShow),
 	}
 
 	apps := &cobra.Command{
 		Use:   "apps",
-		Short: "列出最近使用过的 App ID 和名称 🟢",
+		Short: "List recently used app IDs and names 🟢",
 		Args:  cobra.NoArgs,
 		RunE:  run(voiceApps),
 	}
-	apps.Flags().String("from", "", "开始时间（含，带时区 ISO 8601 或 YYYY-MM-DD）")
-	apps.Flags().String("to", "", "结束时间（不含，带时区 ISO 8601 或 YYYY-MM-DD）")
+	apps.Flags().String("from", "", "Inclusive start (ISO 8601 with offset or local YYYY-MM-DD)")
+	apps.Flags().String("to", "", "Exclusive end (ISO 8601 with offset or local YYYY-MM-DD)")
 	addLastDaysFlag(apps)
-	apps.Flags().Bool("all", false, "明确扫描全部历史中的 App")
+	apps.Flags().Bool("all", false, "Scan all history for apps")
 
 	latest := &cobra.Command{
 		Use:   "+latest",
-		Short: "查看全历史中最新一条语音输入",
+		Short: "Show the latest voice input across all history",
 		Args:  cobra.NoArgs,
 		RunE:  run(voiceLatest),
 	}
 
 	today := &cobra.Command{
 		Use:   "+today",
-		Short: "列出本地自然日内的语音输入",
+		Short: "List voice inputs for the current local calendar day",
 		Args:  cobra.NoArgs,
 		RunE:  run(voiceToday),
 	}
-	today.Flags().String("app", "", "按完整 app_id 或 app_name 过滤")
+	today.Flags().String("app", "", "Filter by exact app_id or app_name")
 
 	storagePath := &cobra.Command{
 		Use:   "storage-path",
-		Short: "打印语音输入 JSONL 与产物目录路径 🟢",
+		Short: "Print the voice JSONL and artifacts directory paths 🟢",
 		Args:  cobra.NoArgs,
 		RunE:  run(voiceStoragePath),
 	}
@@ -91,14 +91,14 @@ func newVoiceCmd() *cobra.Command {
 }
 
 func addVoiceHistoryFlags(cmd *cobra.Command) {
-	cmd.Flags().String("from", "", "开始时间（含，带时区 ISO 8601 或 YYYY-MM-DD）")
-	cmd.Flags().String("to", "", "结束时间（不含，带时区 ISO 8601 或 YYYY-MM-DD）")
+	cmd.Flags().String("from", "", "Inclusive start (ISO 8601 with offset or local YYYY-MM-DD)")
+	cmd.Flags().String("to", "", "Exclusive end (ISO 8601 with offset or local YYYY-MM-DD)")
 	addLastDaysFlag(cmd)
-	cmd.Flags().String("app", "", "按完整 app_id 或 app_name 过滤")
-	cmd.Flags().String("status", "", "按输入结果状态过滤")
-	cmd.Flags().String("language", "", "按识别语言过滤")
-	cmd.Flags().Bool("has-audio", false, "只返回当前确有本地音频文件的历史")
-	cmd.Flags().Int("limit", 0, "最多返回条数；省略时不限制")
+	cmd.Flags().String("app", "", "Filter by exact app_id or app_name")
+	cmd.Flags().String("status", "", "Filter by input result status")
+	cmd.Flags().String("language", "", "Filter by recognition language")
+	cmd.Flags().Bool("has-audio", false, "Include only entries with a local audio file")
+	cmd.Flags().Int("limit", 0, "Maximum results (unlimited by default)")
 }
 
 func voiceQueryFromFlags(cmd *cobra.Command) (voice.Query, error) {
@@ -107,11 +107,11 @@ func voiceQueryFromFlags(cmd *cobra.Command) (voice.Query, error) {
 		return voice.Query{}, err
 	}
 	if from != nil && to != nil && !from.Before(*to) {
-		return voice.Query{}, errs.New(errs.CodeInvalidArgument, "--from 必须早于 --to")
+		return voice.Query{}, errs.New(errs.CodeInvalidArgument, "--from must be earlier than --to")
 	}
 	limit, _ := cmd.Flags().GetInt("limit")
 	if cmd.Flags().Changed("limit") && limit <= 0 {
-		return voice.Query{}, errs.New(errs.CodeInvalidArgument, "--limit 必须是大于 0 的整数")
+		return voice.Query{}, errs.New(errs.CodeInvalidArgument, "--limit must be a positive integer")
 	}
 	return voice.Query{
 		From: from, To: to,
@@ -209,7 +209,7 @@ func voiceList(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error)
 func voiceSearch(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	keyword := strings.TrimSpace(args[0])
 	if keyword == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "搜索关键词不能为空")
+		return nil, errs.New(errs.CodeInvalidArgument, "Search keyword cannot be empty")
 	}
 	opts, err := voiceQueryFromFlags(cmd)
 	if err != nil {
@@ -233,7 +233,7 @@ func voiceSearch(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, e
 func voiceShow(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	voiceID := strings.TrimSpace(args[0])
 	if voiceID == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "voice_id 不能为空")
+		return nil, errs.New(errs.CodeInvalidArgument, "voice_id cannot be empty")
 	}
 	repository, err := voice.Open(cmd.Context(), ctx.Paths.Voice)
 	if err != nil {
@@ -253,7 +253,7 @@ func voiceApps(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error)
 		return nil, err
 	}
 	if from != nil && to != nil && !from.Before(*to) {
-		return nil, errs.New(errs.CodeInvalidArgument, "--from 必须早于 --to")
+		return nil, errs.New(errs.CodeInvalidArgument, "--from must be earlier than --to")
 	}
 	defaultRangeApplied := false
 	if !flagBool(cmd, "all") && from == nil && to == nil {

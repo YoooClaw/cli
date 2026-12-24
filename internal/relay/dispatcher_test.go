@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,15 @@ func (l testLogger) Warn(msg string)  { l.t.Log("[WARN] " + msg) }
 func (l testLogger) Error(msg string) { l.t.Log("[ERROR] " + msg) }
 
 func TestClientDispatcherReqAndRequest(t *testing.T) {
+	shares := map[string]struct{ request, response string }{
+		"gateway/recordings.share": {
+			`{"requestId":"550e8400-e29b-41d4-a716-446655440001","recordingId":"r1","sourceType":"capture_app","shareScope":"organization"}`,
+			`{"ok":true,"data":{"requestId":"550e8400-e29b-41d4-a716-446655440001","assetId":"ast_1","category":"text","createdAt":"2026-12-15T12:00:00Z"}}`},
+		"gateway/files.share": {
+			`{"requestId":"550e8400-e29b-41d4-a716-446655440002","filePath":"/out/t.pdf","shareScope":"organization"}`,
+			`{"ok":true,"data":{"requestId":"550e8400-e29b-41d4-a716-446655440002","status":"processing"}}`},
+	}
+
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(InternalHTTPHeader) != "1" {
 			t.Fatalf("missing internal relay header on %s", r.URL.Path)
@@ -45,6 +55,13 @@ func TestClientDispatcherReqAndRequest(t *testing.T) {
 			} else {
 				_, _ = w.Write([]byte(`{"ok":true,"data":{"id":"object"},"deduped":true}`))
 			}
+		case "/gateway/recordings.share", "/gateway/files.share":
+			tc := shares[strings.TrimPrefix(r.URL.Path, "/")]
+			body, err := io.ReadAll(r.Body)
+			if err != nil || r.Method != http.MethodPost || string(body) != tc.request || r.Header.Get(InternalRequestIDHeader) != "bridge_share" {
+				t.Errorf("invalid bridge request %s %#v", r.URL.Path, body)
+			}
+			_, _ = w.Write([]byte(tc.response))
 		case "/notifications":
 			if r.Header.Get(InternalRequestIDHeader) != "http_1" {
 				t.Fatalf("missing relay request id on %s: %q", r.URL.Path, r.Header.Get(InternalRequestIDHeader))
@@ -153,6 +170,17 @@ func TestClientDispatcherReqAndRequest(t *testing.T) {
 		}
 		if !strings.Contains(httpResp.Body, `"ingested":1`) {
 			t.Fatalf("unexpected proxy body: %s", httpResp.Body)
+		}
+		for path, tc := range shares {
+			if err := conn.WriteJSON(Frame{"type": "request", "id": "bridge_share", "method": "POST", "path": path, "body": tc.request}); err != nil {
+				done <- err
+				return
+			}
+			raw, err := readNonHeartbeat(conn)
+			var response ProxyResponseFrame
+			if err != nil || json.Unmarshal([]byte(raw), &response) != nil || response.ID != "bridge_share" || response.Status != 200 || response.Body != tc.response {
+				t.Errorf("invalid bridge response %s: %v", raw, err)
+			}
 		}
 		done <- nil
 	}))

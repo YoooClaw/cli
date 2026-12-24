@@ -95,7 +95,7 @@ func ParseStatsBoundary(value, optionName string) (StatsBoundary, error) {
 	if dateOnlyRE.MatchString(value) {
 		t, err := time.ParseInLocation("2006-01-02", value, time.Local)
 		if err != nil {
-			return StatsBoundary{}, errs.Newf(errs.CodeInvalidArgument, "%s 必须是合法日期 YYYY-MM-DD", optionName)
+			return StatsBoundary{}, errs.Newf(errs.CodeInvalidArgument, "%s must be a valid date in YYYY-MM-DD format", optionName)
 		}
 		start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
 		end := time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 999000000, time.Local)
@@ -103,11 +103,11 @@ func ParseStatsBoundary(value, optionName string) (StatsBoundary, error) {
 	}
 	if !isoTimeRE.MatchString(value) {
 		return StatsBoundary{}, errs.Newf(errs.CodeInvalidArgument,
-			"%s 必须是 YYYY-MM-DD 或 ISO 8601 时间，例如 2026-06-02 或 2026-06-02T09:00:00+08:00", optionName)
+			"%s must be YYYY-MM-DD or an ISO 8601 timestamp, e.g. 2026-06-02T09:00:00Z", optionName)
 	}
 	exact, ok := ParseTime(value)
 	if !ok {
-		return StatsBoundary{}, errs.Newf(errs.CodeInvalidArgument, "%s 不是合法时间", optionName)
+		return StatsBoundary{}, errs.Newf(errs.CodeInvalidArgument, "%s is not a valid time", optionName)
 	}
 	declaredKey := value[:10]
 	localKey := exact.In(time.Local).Format("2006-01-02")

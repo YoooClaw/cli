@@ -29,7 +29,7 @@ func parseJSONArg(raw, label string) (any, error) {
 	}
 	var v any
 	if json.Unmarshal([]byte(raw), &v) != nil {
-		return nil, errs.New(errs.CodeInvalidArgument, label+" 不是合法 JSON")
+		return nil, errs.New(errs.CodeInvalidArgument, label+" is not valid JSON")
 	}
 	return v, nil
 }
@@ -37,13 +37,13 @@ func parseJSONArg(raw, label string) (any, error) {
 // ── tunnel ──
 
 func newTunnelCmd() *cobra.Command {
-	c := &cobra.Command{Use: "tunnel", Short: "Relay 隧道 🟡"}
-	status := &cobra.Command{Use: "status", Short: "查询 Relay 连接状态", Args: cobra.NoArgs, RunE: run(tunnelStatus)}
-	status.Flags().String("client", "", "只看指定 clientLabel；all 为全部")
-	reconnect := &cobra.Command{Use: "reconnect", Short: "强制重连", Args: cobra.NoArgs, RunE: run(tunnelReconnect)}
-	reconnect.Flags().String("client", "", "只重连指定 clientLabel")
-	test := &cobra.Command{Use: "+test", Short: "daemon 本地 ingest + 鉴权自检（echo 回环）", Args: cobra.NoArgs, RunE: run(tunnelTest)}
-	test.Flags().String("client", "", "用指定 clientLabel 的 api-key 做回环写入")
+	c := &cobra.Command{Use: "tunnel", Short: "Manage Relay tunnels 🟡"}
+	status := &cobra.Command{Use: "status", Short: "Show Relay connection status", Args: cobra.NoArgs, RunE: run(tunnelStatus)}
+	status.Flags().String("client", "", "Filter by clientLabel (all includes every client)")
+	reconnect := &cobra.Command{Use: "reconnect", Short: "Force reconnection", Args: cobra.NoArgs, RunE: run(tunnelReconnect)}
+	reconnect.Flags().String("client", "", "Reconnect only this clientLabel")
+	test := &cobra.Command{Use: "+test", Short: "Test local daemon ingestion and authentication with a loopback request", Args: cobra.NoArgs, RunE: run(tunnelTest)}
+	test.Flags().String("client", "", "Use this clientLabel's API key for the loopback write")
 	c.AddCommand(status, reconnect, test)
 	return c
 }
@@ -90,17 +90,17 @@ func tunnelTest(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error
 // ── monitor ──
 
 func newMonitorCmd() *cobra.Command {
-	c := &cobra.Command{Use: "monitor", Short: "定时通知监控任务 🟡"}
-	list := &cobra.Command{Use: "list", Short: "列出所有监控任务", Args: cobra.NoArgs, RunE: run(monitorList)}
-	show := &cobra.Command{Use: "show <name>", Short: "查看监控任务详情", Args: cobra.ExactArgs(1), RunE: run(monitorShow)}
-	create := &cobra.Command{Use: "create <name>", Short: "创建监控任务（cron 驱动）", Args: cobra.ExactArgs(1), RunE: run(monitorCreate)}
-	create.Flags().String("description", "", "任务描述（必填）")
-	create.Flags().String("match-rules", "", "匹配规则 JSON（必填）")
-	create.Flags().String("schedule", "", "cron 表达式（必填）")
-	del := &cobra.Command{Use: "delete <name>", Short: "删除监控任务（--yes）", Args: cobra.ExactArgs(1), RunE: run(monitorDelete)}
-	del.Flags().Bool("yes", false, "跳过确认")
-	enable := &cobra.Command{Use: "enable <name>", Short: "启用监控任务", Args: cobra.ExactArgs(1), RunE: run(monitorEnable)}
-	disable := &cobra.Command{Use: "disable <name>", Short: "暂停监控任务", Args: cobra.ExactArgs(1), RunE: run(monitorDisable)}
+	c := &cobra.Command{Use: "monitor", Short: "Manage scheduled notification monitors 🟡"}
+	list := &cobra.Command{Use: "list", Short: "List monitor jobs", Args: cobra.NoArgs, RunE: run(monitorList)}
+	show := &cobra.Command{Use: "show <name>", Short: "Show a monitor job", Args: cobra.ExactArgs(1), RunE: run(monitorShow)}
+	create := &cobra.Command{Use: "create <name>", Short: "Create a cron-based monitor job", Args: cobra.ExactArgs(1), RunE: run(monitorCreate)}
+	create.Flags().String("description", "", "Job description (required)")
+	create.Flags().String("match-rules", "", "Match rules as JSON (required)")
+	create.Flags().String("schedule", "", "Cron expression (required)")
+	del := &cobra.Command{Use: "delete <name>", Short: "Delete a monitor job (--yes)", Args: cobra.ExactArgs(1), RunE: run(monitorDelete)}
+	del.Flags().Bool("yes", false, "Skip confirmation")
+	enable := &cobra.Command{Use: "enable <name>", Short: "Enable a monitor job", Args: cobra.ExactArgs(1), RunE: run(monitorEnable)}
+	disable := &cobra.Command{Use: "disable <name>", Short: "Pause a monitor job", Args: cobra.ExactArgs(1), RunE: run(monitorDisable)}
 	c.AddCommand(list, show, create, del, enable, disable)
 	return c
 }
@@ -132,13 +132,13 @@ func monitorShow(ctx *clictx.Context, _ *cobra.Command, args []string) (any, err
 			}
 		}
 	}
-	return nil, errs.New(errs.CodeNotFound, "监控任务不存在："+args[0])
+	return nil, errs.New(errs.CodeNotFound, "Monitor job not found: "+args[0])
 }
 
 func monitorCreate(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	desc, sched, mr := flagStr(cmd, "description"), flagStr(cmd, "schedule"), flagStr(cmd, "match-rules")
 	if desc == "" || mr == "" || sched == "" {
-		return nil, errs.New(errs.CodeInvalidArgument, "--description / --match-rules / --schedule 均必填")
+		return nil, errs.New(errs.CodeInvalidArgument, "--description, --match-rules and --schedule are required")
 	}
 	matchRules, err := parseJSONArg(mr, "--match-rules")
 	if err != nil {
@@ -156,12 +156,12 @@ func monitorCreate(ctx *clictx.Context, cmd *cobra.Command, args []string) (any,
 
 func monitorDelete(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error) {
 	if !flagBool(cmd, "yes") {
-		ok, err := prompt.Confirm("确认删除监控任务 `"+args[0]+"`？", false)
+		ok, err := prompt.Confirm("Delete monitor job `"+args[0]+"`？", false)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, errs.New(errs.CodeConfirmationRequired, "已取消")
+			return nil, errs.New(errs.CodeConfirmationRequired, "Cancelled")
 		}
 	}
 	c, err := daemonProxy(ctx)
@@ -192,10 +192,10 @@ func monitorToggle(ctx *clictx.Context, name, action string) (any, error) {
 // ── gateway test ──
 
 func newGatewayCmd() *cobra.Command {
-	c := &cobra.Command{Use: "gateway", Short: "协议自检 🟢/🟡"}
-	test := &cobra.Command{Use: "test", Short: "模拟手机端调 daemon /notifications，验证本地连通与鉴权 🟡", Args: cobra.NoArgs, RunE: run(gatewayTest)}
-	test.Flags().String("from-phone-ip", "", "模拟来源 IP")
-	test.Flags().Bool("via-relay", false, "复用 tunnel +test 本地回环路径")
+	c := &cobra.Command{Use: "gateway", Short: "Check protocol connectivity 🟢/🟡"}
+	test := &cobra.Command{Use: "test", Short: "Simulate a mobile notification to test local connectivity and authentication 🟡", Args: cobra.NoArgs, RunE: run(gatewayTest)}
+	test.Flags().String("from-phone-ip", "", "Simulated source IP")
+	test.Flags().Bool("via-relay", false, "Use the tunnel +test local loopback path")
 	c.AddCommand(test)
 	return c
 }
@@ -227,8 +227,8 @@ func gatewayTest(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, erro
 
 func newAPICmd() *cobra.Command {
 	c := &cobra.Command{Use: "api <method> <path>", Short: "Raw HTTP escape hatch 🟡", Args: cobra.ExactArgs(2), RunE: run(apiRaw)}
-	c.Flags().String("data", "", "请求体（@file 读文件、- 读 stdin）")
-	c.Flags().StringArray("header", nil, "追加 header（可重复）")
+	c.Flags().String("data", "", "Request body (@file reads a file, - reads stdin)")
+	c.Flags().StringArray("header", nil, "Add a header (repeatable)")
 	return c
 }
 
@@ -247,7 +247,7 @@ func apiRaw(ctx *clictx.Context, cmd *cobra.Command, args []string) (any, error)
 		case strings.HasPrefix(d, "@"):
 			b, err := os.ReadFile(d[1:])
 			if err != nil {
-				return nil, errs.New(errs.CodeInvalidArgument, "无法读取文件："+d[1:])
+				return nil, errs.New(errs.CodeInvalidArgument, "Cannot read file: "+d[1:])
 			}
 			raw = string(b)
 		default:

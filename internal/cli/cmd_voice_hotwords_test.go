@@ -87,11 +87,11 @@ func TestVoiceHotwordAddPreflight(t *testing.T) {
 		name, word string
 		want       []string
 	}{
-		{"mixed", strings.Repeat("a", 15) + "中", []string{"16 个 Unicode 码点", "最多允许 15"}},
-		{"combining mark", strings.Repeat("a", 14) + "e\u0301", []string{"16 个 Unicode 码点", "最多允许 15"}},
-		{"ASCII length including spaces", strings.Repeat("a", 49) + " b", []string{"51 个字符（上限 50）"}},
-		{"ASCII segments", "a b c d e f g h", []string{"8 个片段（上限 7）"}},
-		{"both ASCII limits", strings.Repeat("a", 37) + " b c d e f g h", []string{"51 个字符（上限 50）", "8 个片段（上限 7）"}},
+		{"mixed", strings.Repeat("a", 15) + "中", []string{"16 Unicode code points", "limit 15"}},
+		{"combining mark", strings.Repeat("a", 14) + "e\u0301", []string{"16 Unicode code points", "limit 15"}},
+		{"ASCII length including spaces", strings.Repeat("a", 49) + " b", []string{"51 characters (limit 50)"}},
+		{"ASCII segments", "a b c d e f g h", []string{"8 segments (limit 7)"}},
+		{"both ASCII limits", strings.Repeat("a", 37) + " b c d e f g h", []string{"51 characters (limit 50)", "8 segments (limit 7)"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, code := execCLI(t, "voice", "hotwords", "add", tc.word)
@@ -103,7 +103,7 @@ func TestVoiceHotwordAddPreflight(t *testing.T) {
 			}
 			if code == 0 || reply.Error.Code != "YOOOCLAW_INVALID_ARGUMENT" ||
 				!strings.Contains(reply.Error.Message, tc.word) ||
-				!strings.Contains(reply.Error.Hint, "拆分") || !strings.Contains(reply.Error.Hint, "精简") {
+				!strings.Contains(reply.Error.Hint, "Split") || !strings.Contains(reply.Error.Hint, "shorten") {
 				t.Fatal(out)
 			}
 			for _, want := range tc.want {
@@ -151,23 +151,23 @@ func TestVoiceHotwordBatchAddSkipsInvalidTerms(t *testing.T) {
 		t.Fatal(err)
 	}
 	if code == 0 || reply.Error.HTTPStatus != 503 || len(reply.Error.Results) != len(terms) ||
-		!strings.Contains(reply.Error.Message, "2 个成功，7 个出错，1 个因中断未尝试") ||
-		!strings.Contains(reply.Error.Message, `处理热词 "服务中断" 时中断，热词服务返回 HTTP 503`) ||
-		!strings.Contains(reply.Error.Hint, "核对该词是否已生效") ||
+		!strings.Contains(reply.Error.Message, "2 succeeded, 7 failed, 1 not attempted") ||
+		!strings.Contains(reply.Error.Message, `Stopped at hotword "服务中断": Hotword service returned HTTP 503`) ||
+		!strings.Contains(reply.Error.Hint, "check whether the term took effect") ||
 		!reflect.DeepEqual(submitted, []string{"星桥", "冲突", "拒绝", "云舟", "服务中断"}) {
 		t.Fatalf("submitted %q: %s", submitted, out)
 	}
 	want := []struct{ status, cause, hint string }{
-		{"error", "空白", "移除空白项"},
+		{"error", "whitespace", "Remove blank entries"},
 		{"ok", "", ""},
-		{"error", "16 个 Unicode 码点", "拆分"},
-		{"error", "word conflict", "核对"},
-		{"error", "invalid character", "重试该词"},
-		{"error", "8 个片段", "精简"},
+		{"error", "16 Unicode code points", "Split"},
+		{"error", "word conflict", "Check"},
+		{"error", "invalid character", "retrying this term"},
+		{"error", "8 segments", "shorten"},
 		{"ok", "", ""},
-		{"error", "503", "核对该词是否已生效"},
+		{"error", "503", "check whether the term took effect"},
 		{"not_attempted", "", ""},
-		{"error", "51 个字符", "精简"},
+		{"error", "51 characters", "shorten"},
 	}
 	for i, row := range reply.Error.Results {
 		if row.Text != terms[i] || row.Status != want[i].status ||
@@ -182,10 +182,10 @@ func TestVoiceHotwordBatchAddExplainsHTTPInterruption(t *testing.T) {
 		status int
 		hint   string
 	}{
-		{http.StatusBadRequest, "核对请求参数"},
-		{http.StatusUnauthorized, "核对默认 Key"},
-		{http.StatusNotFound, "热词接口路由"},
-		{http.StatusTooManyRequests, "稍后重试"},
+		{http.StatusBadRequest, "Check the request parameters"},
+		{http.StatusUnauthorized, "default key"},
+		{http.StatusNotFound, "hotword endpoint"},
+		{http.StatusTooManyRequests, "Retry later"},
 	} {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {
 			requests := 0
@@ -338,7 +338,7 @@ func TestVoiceHotwordPagination(t *testing.T) {
 func TestVoiceHotwordListExplainsInvalidResponses(t *testing.T) {
 	for _, tc := range []struct{ body, detail string }{
 		{`{"items":[`, "unexpected EOF"},
-		{`{}`, "缺少有效的 items 数组"},
+		{`{}`, "expected an items array"},
 	} {
 		t.Run(tc.detail, func(t *testing.T) {
 			serveHotwords(t, func(w http.ResponseWriter, _ *http.Request) {

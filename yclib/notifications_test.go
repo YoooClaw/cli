@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/YoooClaw/cli/internal/applocale"
 	"github.com/YoooClaw/cli/internal/notif"
 	"github.com/YoooClaw/cli/yclib"
 )
@@ -162,5 +163,37 @@ func TestNotificationsStats_DimFiltering(t *testing.T) {
 	// 非法 dim → typed invalid-arg。
 	if _, err := c.Notifications().Stats(ctx, yclib.StatsOpts{Dim: "bogus"}); yclib.ErrorCode(err) != yclib.CodeInvalidArgument {
 		t.Fatalf("bogus dim ErrorCode = %q, want %q", yclib.ErrorCode(err), yclib.CodeInvalidArgument)
+	}
+}
+
+func TestNotificationProfileLanguage(t *testing.T) {
+	const pkg = "com.bytedance.ee.lark"
+	const en = "Feishu - AI Work Platform"
+	const day = "2026-06-22"
+	root := seedNotifications(t, "phone", []notif.StoredNotification{
+		{AppName: pkg, AppDisplayName: "飞书", Timestamp: day + "T12:00:00Z"},
+		{AppName: pkg, AppDisplayName: en, Timestamp: day + "T12:30:00Z"},
+	}, day)
+	c, err := yclib.New(yclib.Config{RootDir: root, Profile: "phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := c.Notifications()
+	for _, tc := range []struct{ tag, filter, want string }{{"zh-CN", en, "飞书"}, {"en-US", "飞书", en}} {
+		if err := applocale.Save(filepath.Join(root, "profiles", "phone", "state"), tc.tag); err != nil {
+			t.Fatal(err)
+		}
+		got, err := n.Search(t.Context(), notif.RawQueryOpts{App: tc.filter})
+		if err != nil || len(got.Notifications) != 2 || got.Notifications[0].AppDisplayName != tc.want || got.Notifications[1].AppDisplayName != tc.want {
+			t.Fatalf("search %s: %+v %v", tc.tag, got, err)
+		}
+		summary, err := n.Summary(t.Context(), yclib.SummaryOpts{})
+		if err != nil || len(summary.TopApps) != 1 || summary.TopApps[0].Key != tc.want || summary.TopApps[0].Count != 2 {
+			t.Fatalf("summary %s: %+v %v", tc.tag, summary, err)
+		}
+		stats, err := n.Stats(t.Context(), yclib.StatsOpts{From: day, To: day, Dim: "app"})
+		if err != nil || len(stats.App) != 1 || stats.App[0].Key != tc.want || stats.App[0].Count != 2 {
+			t.Fatalf("stats %s: %+v %v", tc.tag, stats, err)
+		}
 	}
 }

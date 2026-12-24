@@ -208,14 +208,14 @@ func Create(base string, p CreateParams) (*Meta, error) {
 	defer writeMu.Unlock()
 
 	if !fsutil.IsSafeName(p.Name) {
-		return nil, &Error{Code: "INVALID_PARAMS", Message: "灯效规则名含非法字符（不允许路径分隔符等）：" + p.Name}
+		return nil, &Error{Code: "INVALID_PARAMS", Message: "Lighting rule name contains invalid characters such as path separators: " + p.Name}
 	}
 	if resolve(base, p.Name) != nil {
-		return nil, &Error{Code: "ALREADY_EXISTS", Message: "灯效规则 '" + p.Name + "' 已存在"}
+		return nil, &Error{Code: "ALREADY_EXISTS", Message: "Lighting rule '" + p.Name + "' already exists"}
 	}
 	taskDir := filepath.Join(tasksDir(base), p.Name)
 	if fsutil.Exists(taskDir) {
-		return nil, &Error{Code: "ALREADY_EXISTS", Message: "灯效规则 '" + p.Name + "' 已存在"}
+		return nil, &Error{Code: "ALREADY_EXISTS", Message: "Lighting rule '" + p.Name + "' already exists"}
 	}
 	repeatTimes, err := light.NormalizeRepeatTimes(light.RepeatInput{Repeat: p.Repeat, RepeatTimes: p.RepeatTimes})
 	if err != nil {
@@ -242,7 +242,7 @@ func Update(base string, p UpdateParams) (*Meta, error) {
 
 	r := resolve(base, p.Name)
 	if r == nil {
-		return nil, &Error{Code: "NOT_FOUND", Message: "灯效规则 '" + p.Name + "' 不存在"}
+		return nil, &Error{Code: "NOT_FOUND", Message: "Lighting rule '" + p.Name + "' does not exist"}
 	}
 	meta := r.meta
 	if p.Description != nil {
@@ -281,7 +281,7 @@ func Delete(base, name string) (string, error) {
 
 	r := resolve(base, name)
 	if r == nil {
-		return "", &Error{Code: "NOT_FOUND", Message: "灯效规则 '" + name + "' 不存在"}
+		return "", &Error{Code: "NOT_FOUND", Message: "Lighting rule '" + name + "' does not exist"}
 	}
 	if err := os.RemoveAll(r.taskDir); err != nil {
 		return "", err

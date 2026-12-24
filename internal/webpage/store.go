@@ -191,21 +191,21 @@ func Ingest(dir string, payload Payload, clientLabel string, logger Logger, onCo
 		source = strings.TrimSpace(payload.URL)
 	}
 	if source == "" {
-		return IngestResult{}, invalid("canonicalUrl 必填")
+		return IngestResult{}, invalid("canonicalUrl is required")
 	}
 	canonical, err := NormalizeURL(source)
 	if err != nil {
-		return IngestResult{}, invalid("canonicalUrl 非法：%v", err)
+		return IngestResult{}, invalid("Invalid canonicalUrl: %v", err)
 	}
 	markdown := payload.Markdown
 	if strings.TrimSpace(markdown) == "" {
-		return IngestResult{}, invalid("markdown 必填")
+		return IngestResult{}, invalid("markdown is required")
 	}
 	if len(markdown) > MaxMarkdownBytes {
 		return IngestResult{}, &Error{
 			Status:  413,
 			Code:    "PAYLOAD_TOO_LARGE",
-			Message: fmt.Sprintf("markdown %d 字节超过上限 %d，请在扩展侧按段落截断", len(markdown), MaxMarkdownBytes),
+			Message: fmt.Sprintf("Markdown size %d exceeds the %d-byte limit. Truncate at paragraph boundaries in the extension", len(markdown), MaxMarkdownBytes),
 		}
 	}
 	if clientLabel == "" {
@@ -324,7 +324,7 @@ func Ingest(dir string, payload Payload, clientLabel string, logger Logger, onCo
 		entries = append(entries, entry)
 	}
 
-	logger.Info(fmt.Sprintf("web-page[%s] 已落盘：%s（第 %d 次收藏）", urlHash[:8], relativePath, entry.CaptureCount))
+	logger.Info(fmt.Sprintf("web-page[%s] saved: %s (capture %d)", urlHash[:8], relativePath, entry.CaptureCount))
 	result = IngestResult{
 		OK:           true,
 		URLHash:      urlHash,
@@ -366,11 +366,11 @@ func placeArchive(dir string, archive *Archive, relativePath string, previous *E
 	if archive != nil {
 		html, archiveErr := DecodeArchive(*archive)
 		if archiveErr != nil {
-			logger.Warn("web-page[" + hash8 + "] 存档丢弃：" + archiveErr.Error())
+			logger.Warn("web-page[" + hash8 + "] archive discarded: " + archiveErr.Error())
 			return "", 0
 		}
 		if err := fsutil.WriteAtomic(filepath.Join(dir, candidate), html, fsutil.SecretFileMode); err != nil {
-			logger.Warn("web-page[" + hash8 + "] 存档写入失败：" + err.Error())
+			logger.Warn("web-page[" + hash8 + "] archive write failed: " + err.Error())
 			return "", 0
 		}
 		return candidate, len(html)
@@ -388,30 +388,30 @@ func placeArchive(dir string, archive *Archive, relativePath string, previous *E
 // 接收端不做任何 HTML 清洗——清洗全在扩展端（只有那里有活的 DOM）。
 func DecodeArchive(archive Archive) ([]byte, error) {
 	if archive.Encoding != ArchiveEncoding {
-		return nil, fmt.Errorf("不支持的存档编码 %q（只接受 %s）", archive.Encoding, ArchiveEncoding)
+		return nil, fmt.Errorf("Unsupported archive encoding %q (expected %s)", archive.Encoding, ArchiveEncoding)
 	}
 	compressed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(archive.Data))
 	if err != nil {
-		return nil, fmt.Errorf("base64 解码失败：%w", err)
+		return nil, fmt.Errorf("Base64 decoding failed: %w", err)
 	}
 	reader, err := gzip.NewReader(bytes.NewReader(compressed))
 	if err != nil {
-		return nil, fmt.Errorf("gzip 解压失败：%w", err)
+		return nil, fmt.Errorf("Gzip decompression failed: %w", err)
 	}
 	defer reader.Close()
 	// 多读 1 字节用于判断是否超限：压缩包很小但解压后极大的输入必须挡在写盘之前。
 	html, err := io.ReadAll(io.LimitReader(reader, MaxArchiveBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("gzip 解压失败：%w", err)
+		return nil, fmt.Errorf("Gzip decompression failed: %w", err)
 	}
 	if len(html) > MaxArchiveBytes {
-		return nil, fmt.Errorf("存档解压后超过上限 %d 字节", MaxArchiveBytes)
+		return nil, fmt.Errorf("Decompressed archive exceeds %d bytes", MaxArchiveBytes)
 	}
 	if !utf8.Valid(html) {
-		return nil, fmt.Errorf("存档不是合法的 UTF-8 文本")
+		return nil, fmt.Errorf("Archive is not valid UTF-8 text")
 	}
 	if !strings.HasPrefix(strings.TrimLeft(string(html), " \t\r\n\ufeff"), "<") {
-		return nil, fmt.Errorf("存档不像 HTML（未以 < 开头）")
+		return nil, fmt.Errorf("Archive does not look like HTML (expected leading <)")
 	}
 	return html, nil
 }
@@ -550,7 +550,7 @@ func renameFile(dir, from, to string) error {
 	src, okSrc := safeRelative(dir, from)
 	dst, okDst := safeRelative(dir, to)
 	if !okSrc || !okDst {
-		return fmt.Errorf("非法的存档路径")
+		return fmt.Errorf("Invalid archive path")
 	}
 	return os.Rename(src, dst)
 }

@@ -57,7 +57,7 @@ func (l *LightClient) Send(ctx context.Context, opts LightSendOpts) (LightSendRe
 		n++
 	}
 	if n > 1 || (n == 0 && opts.Title == "" && opts.Reason == "") {
-		return LightSendResult{}, newInvalidArg("需要 Segments / Preset / Rule 之一（且只能一个）")
+		return LightSendResult{}, newInvalidArg("Exactly one of Segments, Preset, or Rule is required")
 	}
 	if opts.Repeat {
 		body["repeat"] = true

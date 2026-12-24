@@ -116,7 +116,7 @@ func Lookup(path string) ([]Holder, bool, error) {
 		sort.Slice(holders, func(i, j int) bool { return holders[i].PID < holders[j].PID })
 		return holders, true, nil
 	}
-	return nil, true, fmt.Errorf("RmGetList: 占用进程列表持续变化")
+	return nil, true, fmt.Errorf("RmGetList: holder list keeps changing")
 }
 
 func rmError(op string, code uintptr) error {

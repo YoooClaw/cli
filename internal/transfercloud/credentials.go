@@ -49,7 +49,7 @@ func (p *uploadCredentials) GetCredentials(ctx context.Context) (credentials.Cre
 		expiry, _ = time.Parse(time.RFC3339, next.Credentials.Expiration)
 		// Reject unusably short credentials rather than refreshing every part.
 		if !expiry.After(time.Now().Add(refreshWindow)) {
-			p.refreshErr = failure("CLOUD_RESPONSE_INVALID", p.kind+"上传凭据有效期不足")
+			p.refreshErr = failure("CLOUD_RESPONSE_INVALID", p.kind+"Upload credentials expire too soon")
 			return credentials.Credentials{}, p.refreshErr
 		}
 		old := p.task.Credentials

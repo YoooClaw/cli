@@ -5,6 +5,45 @@ This API supports a file-transfer-assistant UI: text, arbitrary files, durable
 history, content retrieval and recovery after a lost response. It does not call
 models, execute attachments, or create a chat conversation.
 
+## Wuying Context preview
+
+The gateway keeps `data-records/1`. On the default profile of a Linux desktop
+with `/opt/ac-linux-agent` or the executable `/opt/wuying-agent-runner/bin/wuying-agent-runner`,
+`source: "harness-records"` switches inline writes,
+new chunked uploads and filtered lists to the desktop user's `~/Context`.
+For remote access the authenticated label must match the sole configured API
+key. Other profiles, multi-key remote requests, generic data and OSS imports
+keep their private storage. The profile setting `data.contextRecords` overrides
+host detection only. Use `false` to disable or `true` to test in an isolated home.
+
+On Linux the daemon [migrates eligible private APP records](data-records-context-migration.md)
+in the background. Send the source filter on every Context list request.
+During migration the list includes authorized private records that have yet
+to move. A failed item does not block the rest. Previously issued UUIDs
+continue to work for unchanged migrated files under the original authorization.
+The daemon resumes unfinished work after a restart and skips completed batches.
+
+- Only direct, visible regular files are workspace records. A missing directory
+  contributes no workspace items. The first write creates it. Text uses local `YYYY-MM-DD-HHMMSS.md`
+  based on `capturedAt` or the current time. Attachments keep a sanitized name.
+  Name collisions add ` (1)`, ` (2)` and so on. Only complete files are published.
+- The object ID is the first 16 lowercase hex digits of SHA-256 over the UTF-8
+  filename, as in Thread. A rename changes the ID. A replacement can keep the
+  ID while changing the hash. Refresh the list if a download changes.
+- Lists use file modification time and ID in descending order. Unchanged
+  migrated records retain their original time and UUID for cursor ordering. Search runs
+  before pagination. Titles and text bodies are searchable for text records.
+  Attachments match only their title or filename. Downloads return at most
+  256 KiB per request. Clients verify the final digest.
+- Upload chunks require the exact next offset. On a lost response, resume
+  from the offset returned by `data.resolve`. A verified completed upload
+  resolves to `object`. Removed or changed files cannot satisfy the original
+  receipt. A content or commit mismatch returns HTTP 409.
+- The profile stores metadata and receipts in `data/context-records.json`.
+  Upload journals remain in `data/uploads`. The Context quota counts visible
+  workspace files separately from private blobs. The configured upload limit
+  remains in effect.
+
 ## Why a new transport
 
 The existing data store already accepts opaque bytes and OSS imports. However,
@@ -94,7 +133,7 @@ Use `data.write` for UTF-8 text or small binary files:
 }
 ```
 
-Metadata is opaque; the store does not interpret this UI convention. Use
+The record picker uses `meta.kind` to distinguish messages from attachments. Use
 `kind:file` and the original name for attachments. A mixed text/files send uses
 one independent key per record; optional `batchId` and `batchIndex` preserve
 presentation grouping. Filters and tags do not confer authorization.
@@ -112,6 +151,13 @@ uses a new key and creates a new record even when the physical blob is deduped.
 | `data.get` | `{id}` | Full display metadata, no internal pathname |
 | `data.content` | `{id,offset?,limit?}` | Bounded Base64 content range |
 | `data.resolve` | `{idempotencyKey}` | `{object,upload,import}`, each nullable |
+
+`data.list` trims `query` and treats a blank value as no search. It matches
+literal substrings, ignoring case, before pagination within the caller's scope.
+Text messages (`meta.kind: "text"`) match title or full body, even beyond the
+preview. Images and files match title or filename only, including UTF-8 file
+attachments. Without a kind, only unnamed plain text is searched as a message.
+Tags and notes are excluded from keyword matching. Reset the cursor on changes.
 
 List defaults to 50, accepts 1–50, and uses existing immutable-object pagination.
 Order is descending `(createdAt,id)`. Keep filters and limit unchanged with a
@@ -235,6 +281,7 @@ Existing `DATA_*` errors retain their HTTP status. New errors include:
 | `UPLOAD_BUSY` | 429 | Stop creating sessions; finish/abort existing ones |
 | `UPLOAD_UNAVAILABLE` | 503 | Re-establish the original authorized identity |
 | `UPLOAD_CORRUPT` | 500 | Stop; request operator diagnosis |
+| `RECORD_CONFLICT` | 409 | Refresh Context or verify the upload before retrying |
 | `INTEGRITY_MISMATCH` | 500 | Preserve failed intent; do not mark saved |
 | `IDEMPOTENCY_CONFLICT` | 409 | Do not silently replace the original request |
 | `QUOTA_EXCEEDED` / `TOO_LARGE` | 413 | Explain the limit; keep the draft |

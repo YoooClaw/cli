@@ -34,36 +34,36 @@ func startDaemonForInit(ctx *clictx.Context) map[string]any {
 func initHint(started, apiKeyPresent bool) string {
 	if !started {
 		if apiKeyPresent {
-			return "配置已就绪：运行 yc daemon start 启动 daemon"
+			return "Configuration ready. Run yc daemon start"
 		}
-		return "配置已就绪：运行 yc auth set-api-key <ock_…> 设置 api-key，再 yc daemon start"
+		return "Configuration ready. Run yc auth set-api-key <ock_…>, then yc daemon start"
 	}
 	if apiKeyPresent {
-		return "已就绪：daemon 已启动；手机 App 绑定同一账号即可收发（Relay 隧道 Phase 3 接入）"
+		return "Daemon ready. Link the mobile app to the same account to use the Relay tunnel"
 	}
-	return "daemon 已启动，但尚未设置 api-key：运行 yc auth set-api-key <ock_…> 后 yc daemon restart"
+	return "Daemon running without an API key. Run yc auth set-api-key <ock_…>, then yc daemon restart"
 }
 
 func newConfigCmd() *cobra.Command {
-	c := &cobra.Command{Use: "config", Short: "配置管理 🟢"}
+	c := &cobra.Command{Use: "config", Short: "Manage configuration 🟢"}
 
 	initCmd := &cobra.Command{
 		Use:   "init",
-		Short: "交互式首次向导，生成配置并默认启用 daemon 自启",
+		Short: "Initialize configuration and enable daemon autostart by default",
 		Args:  cobra.NoArgs,
 		RunE:  run(configInit),
 	}
-	initCmd.Flags().Bool("non-interactive", false, "跳过向导（配合 --from-file）")
-	initCmd.Flags().String("from-file", "", "从 JSON 文件导入配置（- 为 stdin）")
-	initCmd.Flags().Bool("force", false, "已存在 config 时覆盖")
-	initCmd.Flags().Bool("no-start", false, "当前不启动 daemon（仍配置登录自启）")
-	initCmd.Flags().Bool("no-autostart", false, "不配置用户登录自启")
+	initCmd.Flags().Bool("non-interactive", false, "Skip the wizard (use with --from-file)")
+	initCmd.Flags().String("from-file", "", "Import configuration from JSON (- reads stdin)")
+	initCmd.Flags().Bool("force", false, "Replace existing configuration")
+	initCmd.Flags().Bool("no-start", false, "Skip starting the daemon now (still configure login startup)")
+	initCmd.Flags().Bool("no-autostart", false, "Skip login startup configuration")
 
-	showCmd := &cobra.Command{Use: "show", Short: "显示当前 profile 配置（敏感字段遮罩）", Args: cobra.NoArgs, RunE: run(configShow)}
-	showCmd.Flags().Bool("show-secrets", false, "输出敏感字段明文（需 TTY）")
+	showCmd := &cobra.Command{Use: "show", Short: "Show profile configuration with sensitive fields masked", Args: cobra.NoArgs, RunE: run(configShow)}
+	showCmd.Flags().Bool("show-secrets", false, "Reveal sensitive fields (requires a TTY)")
 
-	setCmd := &cobra.Command{Use: "set <key> <value>", Short: "设置单个配置项（点号路径）", Args: cobra.ExactArgs(2), RunE: run(configSet)}
-	unsetCmd := &cobra.Command{Use: "unset <key>", Short: "删除单个配置项", Args: cobra.ExactArgs(1), RunE: run(configUnset)}
+	setCmd := &cobra.Command{Use: "set <key> <value>", Short: "Set a configuration value by dotted path", Args: cobra.ExactArgs(2), RunE: run(configSet)}
+	unsetCmd := &cobra.Command{Use: "unset <key>", Short: "Remove a configuration value", Args: cobra.ExactArgs(1), RunE: run(configUnset)}
 
 	c.AddCommand(initCmd, showCmd, setCmd, unsetCmd)
 	return c
@@ -90,8 +90,8 @@ func configInit(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error
 func initCore(ctx *clictx.Context, o initOpts) (any, error) {
 	force := o.force
 	if config.Exists(ctx.Paths) && !force {
-		return nil, errs.New(errs.CodeAlreadyExists, "profile `"+ctx.Profile+"` 已初始化",
-			map[string]any{"hint": "加 --force 覆盖，或换一个 --profile", "checkedPaths": []string{ctx.Paths.Config}})
+		return nil, errs.New(errs.CodeAlreadyExists, "profile `"+ctx.Profile+"` is already initialized",
+			map[string]any{"hint": "Use --force to replace it or select another --profile", "checkedPaths": []string{ctx.Paths.Config}})
 	}
 	if err := fsutil.EnsureDir(ctx.Paths.Dir, fsutil.DirMode); err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func initCore(ctx *clictx.Context, o initOpts) (any, error) {
 	fromFile := o.fromFile
 	if nonInteractive || !prompt.IsInteractive() {
 		if fromFile == "" {
-			return nil, errs.New(errs.CodeNotInteractive, "非交互模式必须提供 --from-file <config.json>（- 为 stdin）")
+			return nil, errs.New(errs.CodeNotInteractive, "Non-interactive setup requires --from-file <config.json> (- reads stdin)")
 		}
 		raw, err := readConfigImport(fromFile)
 		if err != nil {
@@ -110,15 +110,15 @@ func initCore(ctx *clictx.Context, o initOpts) (any, error) {
 		}
 		// 覆盖默认结构体 = deepMerge 语义；随后 version 回到默认。
 		if err := json.Unmarshal(raw, &cfg); err != nil {
-			return nil, errs.New(errs.CodeInvalidArgument, "无法解析配置文件："+fromFile)
+			return nil, errs.New(errs.CodeInvalidArgument, "Cannot parse configuration file: "+fromFile)
 		}
 		cfg.Version = config.ConfigVersion
 	} else {
 		existing := creds.ResolveAPIKey()
 		if existing.Value != "" {
-			os.Stderr.WriteString("已检测到 Relay api-key（来源 " + existing.Source + "），跳过设置\n")
+			os.Stderr.WriteString("Detected Relay API key (source: " + existing.Source + "). Skipping setup\n")
 		} else {
-			key, err := prompt.Ask("Relay api-key（ock_… ，留空可稍后 yc auth set-api-key 设置）", "")
+			key, err := prompt.Ask("Relay API key (ock_…; leave blank to set it later with yc auth set-api-key)", "")
 			if err != nil {
 				return nil, err
 			}
@@ -128,13 +128,13 @@ func initCore(ctx *clictx.Context, o initOpts) (any, error) {
 				}
 			}
 		}
-		enableEval, err := prompt.Confirm("启用灯效 webhook 评估器？", false)
+		enableEval, err := prompt.Confirm("Enable the lighting webhook evaluator?", false)
 		if err != nil {
 			return nil, err
 		}
 		if enableEval {
 			ev := config.DefaultEvaluator(ctx.Paths.Credentials)
-			url, err := prompt.Ask("评估器 webhook URL", "")
+			url, err := prompt.Ask("Evaluator webhook URL", "")
 			if err != nil {
 				return nil, err
 			}
@@ -176,8 +176,8 @@ func setupDaemonForInit(ctx *clictx.Context, o initOpts) map[string]any {
 	if ctx.Profile != persistentActiveProfile() {
 		return map[string]any{
 			"started": false, "autostart": false,
-			"reason": "非 active profile 不改变账号级 daemon 自启状态",
-			"hint":   "运行 `yoooclaw profile use " + ctx.Profile + "` 激活该 profile",
+			"reason": "An inactive profile cannot change account-level daemon autostart",
+			"hint":   "Run `yoooclaw profile use " + ctx.Profile + "` to activate this profile",
 		}
 	}
 	if o.noAutostart {
@@ -246,15 +246,15 @@ func readConfigImport(fromFile string) ([]byte, error) {
 	}
 	raw, err := os.ReadFile(fromFile)
 	if err != nil {
-		return nil, errs.New(errs.CodeInvalidArgument, "无法读取配置文件："+fromFile)
+		return nil, errs.New(errs.CodeInvalidArgument, "Cannot read configuration file: "+fromFile)
 	}
 	return raw, nil
 }
 
 func configShow(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	if !config.Exists(ctx.Paths) {
-		return nil, errs.New(errs.CodeConfigInvalid, "profile `"+ctx.Profile+"` 尚未初始化",
-			map[string]any{"hint": "先运行 yoooclaw config init", "checkedPaths": []string{ctx.Paths.Config}})
+		return nil, errs.New(errs.CodeConfigInvalid, "profile `"+ctx.Profile+"` has not been initialized",
+			map[string]any{"hint": "Run yoooclaw config init first", "checkedPaths": []string{ctx.Paths.Config}})
 	}
 	cfg, err := config.Load(ctx.Paths)
 	if err != nil {
@@ -262,14 +262,14 @@ func configShow(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error
 	}
 	if flagBool(cmd, "show-secrets") {
 		if !prompt.IsInteractive() {
-			return nil, errs.New(errs.CodeNotInteractive, "--show-secrets 需要在 TTY 中运行")
+			return nil, errs.New(errs.CodeNotInteractive, "--show-secrets requires a TTY")
 		}
-		ok, err := prompt.Confirm("确认明文输出敏感字段？", false)
+		ok, err := prompt.Confirm("Reveal sensitive fields in plain text?", false)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, errs.New(errs.CodeConfirmationRequired, "已取消")
+			return nil, errs.New(errs.CodeConfirmationRequired, "Cancelled")
 		}
 		return config.ToMap(cfg), nil
 	}
@@ -279,7 +279,7 @@ func configShow(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error
 func configSet(ctx *clictx.Context, _ *cobra.Command, args []string) (any, error) {
 	key, value := args[0], args[1]
 	if key == "version" {
-		return nil, errs.New(errs.CodeInvalidArgument, "version 字段不可修改")
+		return nil, errs.New(errs.CodeInvalidArgument, "The version field is read-only")
 	}
 	m, err := config.LoadMergedMap(ctx.Paths)
 	if err != nil {

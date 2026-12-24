@@ -21,45 +21,45 @@ import (
 )
 
 func newDaemonCmd() *cobra.Command {
-	c := &cobra.Command{Use: "daemon", Short: "守护进程管理 🔵"}
+	c := &cobra.Command{Use: "daemon", Short: "Manage the daemon 🔵"}
 
-	start := &cobra.Command{Use: "start", Short: "启动 daemon（自启已启用时由系统用户服务托管）", Args: cobra.NoArgs, RunE: run(daemonStart)}
-	start.Flags().String("bind", "", "监听地址（默认 config.daemon.bind）")
-	start.Flags().String("port", "", "监听端口（默认 config.daemon.port）")
-	start.Flags().Bool("no-detach", false, "前台运行（systemd/launchd 用）")
+	start := &cobra.Command{Use: "start", Short: "Start the daemon using the user service when autostart is enabled", Args: cobra.NoArgs, RunE: run(daemonStart)}
+	start.Flags().String("bind", "", "Bind address (defaults to config.daemon.bind)")
+	start.Flags().String("port", "", "Listen port (defaults to config.daemon.port)")
+	start.Flags().Bool("no-detach", false, "Run in the foreground (systemd/launchd)")
 	start.Flags().String("log-level", "", "error|warn|info|debug|trace")
 	addDaemonLifecycleFlags(start)
 	addIngressFlags(start)
 
-	stop := &cobra.Command{Use: "stop", Short: "停止 daemon（SIGTERM → 10s → SIGKILL）", Args: cobra.NoArgs, RunE: run(daemonStop)}
-	stop.Flags().String("owner", "", "仅停止 owner 匹配的 daemon")
-	stop.Flags().String("generation", "", "仅停止 generation 匹配的 daemon")
-	stop.Flags().Bool("wait", true, "等待 daemon 完全退出")
-	restart := &cobra.Command{Use: "restart", Short: "stop + start，保留原启动参数", Args: cobra.NoArgs, RunE: run(daemonRestart)}
-	restart.Flags().String("bind", "", "监听地址")
-	restart.Flags().String("port", "", "监听端口")
-	restart.Flags().Bool("no-detach", false, "前台运行")
-	restart.Flags().String("log-level", "", "日志级别")
+	stop := &cobra.Command{Use: "stop", Short: "Stop the daemon (SIGTERM, then SIGKILL after 10 seconds)", Args: cobra.NoArgs, RunE: run(daemonStop)}
+	stop.Flags().String("owner", "", "Stop only a daemon with this owner")
+	stop.Flags().String("generation", "", "Stop only a daemon with this generation")
+	stop.Flags().Bool("wait", true, "Wait for the daemon to exit")
+	restart := &cobra.Command{Use: "restart", Short: "Restart using the original startup arguments", Args: cobra.NoArgs, RunE: run(daemonRestart)}
+	restart.Flags().String("bind", "", "Listen address")
+	restart.Flags().String("port", "", "Listen port")
+	restart.Flags().Bool("no-detach", false, "Run in the foreground")
+	restart.Flags().String("log-level", "", "Log level")
 	addDaemonLifecycleFlags(restart)
 	addIngressFlags(restart)
-	reload := &cobra.Command{Use: "reload", Short: "重读凭据并增量刷新 Relay 隧道", Args: cobra.NoArgs, RunE: run(daemonReload)}
-	status := &cobra.Command{Use: "status", Short: "打印 daemon 状态（PID/端口/relay/规则数...）", Args: cobra.NoArgs, RunE: run(daemonStatus)}
+	reload := &cobra.Command{Use: "reload", Short: "Reload credentials and refresh Relay connections", Args: cobra.NoArgs, RunE: run(daemonReload)}
+	status := &cobra.Command{Use: "status", Short: "Show daemon status, including PID, port, Relay, and rule count", Args: cobra.NoArgs, RunE: run(daemonStatus)}
 
-	logs := &cobra.Command{Use: "logs", Short: "跟踪 daemon 日志", Args: cobra.NoArgs, RunE: run(daemonLogs)}
-	logs.Flags().BoolP("follow", "f", false, "持续 tail")
-	logs.Flags().String("lines", "100", "初始展示行数")
-	logs.Flags().String("level", "", "过滤日志级别")
-	logs.Flags().Bool("supervisor", false, "查看系统用户服务启动日志")
-	logs.Flags().Bool("diagnostics", false, "汇总 daemon/自启日志、进程状态和 Linux 本次启动的系统服务记录")
+	logs := &cobra.Command{Use: "logs", Short: "Read daemon logs", Args: cobra.NoArgs, RunE: run(daemonLogs)}
+	logs.Flags().BoolP("follow", "f", false, "Follow new lines")
+	logs.Flags().String("lines", "100", "Initial number of lines")
+	logs.Flags().String("level", "", "Filter by log level")
+	logs.Flags().Bool("supervisor", false, "Read user service startup logs")
+	logs.Flags().Bool("diagnostics", false, "Collect daemon and startup logs, process status, and Linux service records for this boot")
 
-	runFg := &cobra.Command{Use: "run-foreground", Short: "（内部）前台运行 daemon 主循环", Args: cobra.NoArgs, RunE: run(daemonRunForeground)}
-	runFg.Flags().String("bind", "", "监听地址")
-	runFg.Flags().String("port", "", "监听端口")
-	runFg.Flags().String("log-level", "", "日志级别")
+	runFg := &cobra.Command{Use: "run-foreground", Short: "Internal: run the daemon loop in the foreground", Args: cobra.NoArgs, RunE: run(daemonRunForeground)}
+	runFg.Flags().String("bind", "", "Listen address")
+	runFg.Flags().String("port", "", "Listen port")
+	runFg.Flags().String("log-level", "", "Log level")
 	addDaemonLifecycleFlags(runFg)
 	addIngressFlags(runFg)
-	runService := &cobra.Command{Use: "run-service", Short: "由系统用户服务运行 daemon", Hidden: true, Args: cobra.NoArgs, RunE: run(daemonRunService)}
-	runService.Flags().String("root", "", "（内部）服务数据根目录")
+	runService := &cobra.Command{Use: "run-service", Short: "Run the daemon as a user service", Hidden: true, Args: cobra.NoArgs, RunE: run(daemonRunService)}
+	runService.Flags().String("root", "", "Internal: service data root")
 
 	c.AddCommand(start, stop, restart, reload, status, logs, runFg, runService, newDaemonAutostartCmd())
 	return c
@@ -80,14 +80,14 @@ func startOptsFromCmd(cmd *cobra.Command) daemon.StartOpts {
 }
 
 func addDaemonLifecycleFlags(cmd *cobra.Command) {
-	cmd.Flags().String("owner", "", "生命周期 owner（例如 hermes-plugin）")
-	cmd.Flags().String("generation", "", "生命周期 generation，用于识别同一批启动的进程")
+	cmd.Flags().String("owner", "", "Lifecycle owner (for example, hermes-plugin)")
+	cmd.Flags().String("generation", "", "Lifecycle generation shared by processes started together")
 }
 
 func addIngressFlags(cmd *cobra.Command) {
-	cmd.Flags().String("ingress", "", "传输模式 standalone|proxied|direct（默认 config.ingress.mode）")
-	cmd.Flags().String("egress-callback-url", "", "proxied 模式出站事件回投宿主的 URL")
-	cmd.Flags().String("egress-callback-token", "", "proxied 模式出站回调的 Bearer token")
+	cmd.Flags().String("ingress", "", "Transport mode: standalone|proxied|direct (defaults to config.ingress.mode)")
+	cmd.Flags().String("egress-callback-url", "", "Host URL for outbound events in proxied mode")
+	cmd.Flags().String("egress-callback-token", "", "Bearer token for outbound callbacks in proxied mode")
 }
 
 func stopOptsFromCmd(cmd *cobra.Command) daemon.StopOpts {
@@ -107,7 +107,7 @@ func daemonStart(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, erro
 	}
 	state := daemon.State(ctx.Paths)
 	if state.Running {
-		return nil, errs.New(errs.CodeDaemonAlreadyRunning, "daemon 已在运行（pid "+strconv.Itoa(state.Lock.PID)+"）",
+		return nil, errs.New(errs.CodeDaemonAlreadyRunning, "Daemon already running (pid "+strconv.Itoa(state.Lock.PID)+")",
 			map[string]any{"pid": state.Lock.PID})
 	}
 	if state.Stale {
@@ -246,8 +246,8 @@ func daemonReload(ctx *clictx.Context, _ *cobra.Command, _ []string) (any, error
 	logDaemonObservation(ctx, "reload.request", state)
 	if !state.Running {
 		return map[string]any{"ok": true, "running": false, "reloaded": false, "stale": state.Stale,
-			"reason": "未发现可识别的 daemon 进程，未执行配置重载",
-			"hint":   "运行 yoooclaw daemon start；若系统服务显示运行中，请检查 daemon.lock 与进程身份是否一致"}, nil
+			"reason": "No identifiable daemon process. Configuration was not reloaded",
+			"hint":   "Run yoooclaw daemon start. If the service appears active, check daemon.lock against the process identity"}, nil
 	}
 	_, body, err := daemon.NewClient(ctx.Paths).Request("POST", "/daemon/reload", nil)
 	if err != nil {
@@ -262,7 +262,7 @@ func daemonStatus(ctx *clictx.Context, _ *cobra.Command, _ []string) (any, error
 	state := daemon.State(ctx.Paths)
 	logDaemonObservation(ctx, "status.observed", state)
 	if !state.Running {
-		return nil, errs.New(errs.CodeDaemonNotRunning, "daemon 未运行",
+		return nil, errs.New(errs.CodeDaemonNotRunning, "Daemon is not running",
 			map[string]any{"stale": state.Stale, "reason": state.Reason, "hint": "yoooclaw daemon start"})
 	}
 	_, body, err := daemon.NewClient(ctx.Paths).Request("GET", "/daemon/status", nil)
@@ -280,7 +280,7 @@ func daemonStatus(ctx *clictx.Context, _ *cobra.Command, _ []string) (any, error
 func daemonLogs(ctx *clictx.Context, cmd *cobra.Command, _ []string) (any, error) {
 	n := atoiDefault(flagStr(cmd, "lines"), 100)
 	if n < 1 || n > 1000 {
-		return nil, errs.New(errs.CodeInvalidArgument, "--lines 必须在 1 到 1000 之间")
+		return nil, errs.New(errs.CodeInvalidArgument, "--lines must be between 1 and 1000")
 	}
 	file := ctx.Paths.DaemonLog
 	if flagBool(cmd, "supervisor") {

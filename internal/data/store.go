@@ -85,13 +85,18 @@ type Object struct {
 	Preview       *string         `json:"preview"`
 	Meta          json.RawMessage `json:"meta"`
 	BlobPath      string          `json:"blobPath"`
+	// Only populated by a workspace read, never persisted or accepted from input.
+	recordInfo os.FileInfo
 }
 type index struct {
-	Version int               `json:"version"`
-	Objects []Object          `json:"objects"`
-	Keys    map[string]string `json:"idempotencyKeys"`
+	Migration *migrationState   `json:"contextMigrationV1,omitempty"`
+	Invalid   []json.RawMessage `json:"-"`
+	Version   int               `json:"version"`
+	Objects   []Object          `json:"objects"`
+	Keys      map[string]string `json:"idempotencyKeys"`
 }
 type Store struct {
+	Workspace *Workspace
 	// OnCommit observes newly saved object records after releasing the store lock.
 	// Blob reuse still commits a record; idempotent replay does not call this hook.
 	OnCommit func(Object)
@@ -122,7 +127,7 @@ func (s *Store) read() (index, error) {
 		return x, e
 	}
 	if e = json.Unmarshal(b, &x); e != nil {
-		return x, e
+		return readIsolatedIndex(b)
 	}
 	if x.Version != 1 {
 		return x, fmt.Errorf("unsupported data index version")
@@ -131,21 +136,31 @@ func (s *Store) read() (index, error) {
 		x.Keys = map[string]string{}
 	}
 	for _, o := range x.Objects {
-		if !uuidRE.MatchString(o.ID) || !hashRE.MatchString(o.SHA256) || o.BlobPath != blobPath(o.SHA256) || o.SizeBytes < 0 {
-			return x, fmt.Errorf("invalid data index object")
+		if !validStoredObject(o) {
+			return readIsolatedIndex(b)
 		}
 	}
 	return x, nil
 }
-func (s *Store) Check() error { _, e := s.read(); return e }
+func (s *Store) Check() error {
+	x, err := s.read()
+	if err == nil && len(x.Invalid) > 0 {
+		return fmt.Errorf("invalid data index objects: %d", len(x.Invalid))
+	}
+	return err
+}
 func (s *Store) save(x index) error {
-	b, e := json.Marshal(x)
+	b, e := x.encode()
 	if e != nil {
 		return e
 	}
 	return writeIndex(filepath.Join(s.Dir, "index.json"), b)
 }
-func (s *Store) Init() error {
+func (s *Store) Init() error { return s.InitWithRecordCache(nil) }
+
+// Reuse the index read required by retention and GC. Once the migration
+// finishes a normal daemon restart needs no extra scan or migration task.
+func (s *Store) InitWithRecordCache(cache *RecordCache) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range []string{s.Dir, filepath.Join(s.Dir, "blobs"), filepath.Join(s.Dir, "tmp")} {
@@ -162,6 +177,9 @@ func (s *Store) Init() error {
 	}
 	if e = s.retention(&x); e != nil {
 		return e
+	}
+	if cache != nil {
+		cache.migrated.Store(x.Migration.complete())
 	}
 	_, e = s.gc(x, false)
 	return e
@@ -240,7 +258,7 @@ type PutResult struct {
 }
 
 func (s *Store) Put(r io.Reader, m Metadata, label string) (PutResult, error) {
-	return s.put(r, m, label, s.Config.MaxObjectBytes)
+	return s.put(r, m, label, s.Config.MaxObjectBytes, nil)
 }
 
 // ImportFile commits an already-downloaded private staging file. Network I/O never holds the store lock.
@@ -250,16 +268,16 @@ func (s *Store) ImportFile(path string, m Metadata, label string) (PutResult, er
 		return PutResult{}, e
 	}
 	defer f.Close()
-	return s.put(f, m, label, s.Config.MaxImportBytes)
+	return s.put(f, m, label, s.Config.MaxImportBytes, nil)
 }
-func (s *Store) put(r io.Reader, m Metadata, label string, maxBytes int64) (result PutResult, err error) {
+func (s *Store) put(r io.Reader, m Metadata, label string, maxBytes int64, expected *UploadRequest) (result PutResult, err error) {
 	var committed *Object
 	defer func() {
 		if committed != nil && s.OnCommit != nil {
 			s.OnCommit(*committed)
 		}
 	}()
-	if e := validate(&m); e != nil {
+	if e := s.validateMetadata(&m); e != nil {
 		return result, e
 	}
 	if label == "" {
@@ -276,6 +294,13 @@ func (s *Store) put(r io.Reader, m Metadata, label string, maxBytes int64) (resu
 			}
 		}
 	}()
+	if s.workspaceSource(m.Source) {
+		result, err = s.publishRecord(r, m, label, maxBytes, expected)
+		if err == nil && !result.Deduped {
+			committed = &result.Data
+		}
+		return
+	}
 	for _, p := range []string{s.Dir, filepath.Join(s.Dir, "tmp"), filepath.Join(s.Dir, "blobs")} {
 		if err = fsutil.EnsureDir(p, 0700); err != nil {
 			return
@@ -407,8 +432,13 @@ func (s *Store) put(r io.Reader, m Metadata, label string, maxBytes int64) (resu
 	idBytes[6] = (idBytes[6] & 15) | 64
 	idBytes[8] = (idBytes[8] & 63) | 128
 	id := fmt.Sprintf("%x-%x-%x-%x-%x", idBytes[:4], idBytes[4:6], idBytes[6:8], idBytes[8:10], idBytes[10:])
-	o := Object{1, id, sum, n, media, m.MIME, format, m.Name, m.Title, m.Tags, m.Note, m.Source, label, time.Now(), m.CapturedAt, preview, m.Meta, rel}
+	o := Object{
+		SchemaVersion: 1, ID: id, SHA256: sum, SizeBytes: n, MediaType: media, DeclaredType: m.MIME, Format: format,
+		Name: m.Name, Title: m.Title, Tags: m.Tags, Note: m.Note, Source: m.Source, ClientLabel: label,
+		CreatedAt: time.Now(), CapturedAt: m.CapturedAt, Preview: preview, Meta: m.Meta, BlobPath: rel,
+	}
 	x.Objects = append(x.Objects, o)
+	x.Migration.enqueue(o, m.IdempotencyKey)
 	if m.IdempotencyKey != "" {
 		x.Keys[key] = id
 	}
@@ -469,6 +499,20 @@ func Visible(label, scope string) bool {
 	return clientlabel.Visible(label, scope)
 }
 func (s *Store) Show(id, scope string) (Object, error) {
+	if s.Workspace != nil && recordID.MatchString(id) && (scope == "" || scope == s.Workspace.Label) {
+		o, _, err := s.workspaceGet(id, 0, 0)
+		return o, err
+	}
+	if s.Workspace != nil && s.Workspace.Identity != "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if o, _, ok, err := s.legacyGet(id, scope, 0, 0); ok {
+			return o, err
+		}
+	}
+	return s.privateShow(id, scope)
+}
+func (s *Store) privateShow(id, scope string) (Object, error) {
 	x, e := s.read()
 	if e != nil {
 		return Object{}, e
@@ -501,6 +545,9 @@ func (s *Store) Remove(id, scope string) error {
 	items := []Object{}
 	for _, o := range x.Objects {
 		if o.ID == id && Visible(o.ClientLabel, scope) {
+			if x.Migration.protects(id) {
+				return Error("RECORD_CONFLICT", "migration pending")
+			}
 			found = true
 		} else {
 			items = append(items, o)
@@ -518,6 +565,16 @@ func pruneKeys(x *index) {
 	for _, o := range x.Objects {
 		ids[o.ID] = true
 	}
+	for _, raw := range x.Invalid {
+		var v struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		if v.ID == "" {
+			return
+		}
+		ids[v.ID] = true
+	}
 	for k, id := range x.Keys {
 		if !ids[id] {
 			delete(x.Keys, k)
@@ -531,7 +588,7 @@ func (s *Store) retention(x *index) error {
 	cutoff := time.Now().AddDate(0, 0, -*s.Config.RetentionDays)
 	items := []Object{}
 	for _, o := range x.Objects {
-		if !o.CreatedAt.Before(cutoff) {
+		if !o.CreatedAt.Before(cutoff) || x.Migration.protects(o.ID) {
 			items = append(items, o)
 		}
 	}
@@ -569,7 +626,12 @@ func (s *Store) gc(x index, dry bool) (GCResult, error) {
 	for _, o := range x.Objects {
 		refs[filepath.Clean(filepath.FromSlash(o.BlobPath))] = true
 	}
+	x.protectBlobs(refs)
+	unknown := x.protectInvalid(refs)
 	for _, dir := range []string{"blobs", "tmp"} {
+		if dir == "blobs" && unknown {
+			continue
+		}
 		e := filepath.WalkDir(filepath.Join(s.Dir, dir), func(p string, d os.DirEntry, e error) error {
 			if os.IsNotExist(e) {
 				return nil
@@ -646,6 +708,8 @@ type Filter struct {
 	Type, Source, Client, From, To, Query, Cursor, Scope string
 	Tags                                                 []string
 	Limit                                                int
+	// RecordQuery is the App picker search. Query retains the local data command's metadata search.
+	RecordQuery string `json:",omitempty"`
 }
 type Page struct {
 	OK         bool     `json:"ok"`
@@ -653,7 +717,20 @@ type Page struct {
 	NextCursor string   `json:"nextCursor,omitempty"`
 }
 
+// ListLocal includes the desktop workspace in the owner's unfiltered list.
+// Gateway clients continue to opt in with the explicit record source.
+func (s *Store) ListLocal(f Filter) (Page, error) {
+	if s.workspaceSource(f.Source) {
+		f.RecordQuery, f.Query = strings.TrimSpace(f.Query), ""
+	}
+	return s.list(f, s.Workspace != nil && f.Source == "" && f.Scope == "")
+}
+
 func (s *Store) List(f Filter) (Page, error) {
+	return s.list(f, false)
+}
+
+func (s *Store) list(f Filter, includePrivate bool) (Page, error) {
 	p := Page{OK: true, Items: []Object{}}
 	if f.Limit == 0 {
 		f.Limit = 100
@@ -680,13 +757,31 @@ func (s *Store) List(f Filter) (Page, error) {
 	if !from.IsZero() && !to.IsZero() && from.After(to) {
 		return p, Error("INVALID_PARAMS", "from is after to")
 	}
-	x, e := s.read()
+	var x index
+	var root *os.Root
+	var aliases map[string]string
+	workspace := includePrivate || s.workspaceSource(f.Source)
+	stable := workspace && s.Workspace.Identity != ""
+	logicalID := func(id string) string {
+		if old := aliases[id]; old != "" {
+			return old
+		}
+		return id
+	}
+	if workspace {
+		root, x.Objects, aliases, e = s.recordSnapshot(includePrivate)
+		if root != nil {
+			defer root.Close()
+		}
+	} else {
+		x, e = s.read()
+	}
 	if e != nil {
 		return p, e
 	}
 	sort.Slice(x.Objects, func(i, j int) bool {
 		if x.Objects[i].CreatedAt.Equal(x.Objects[j].CreatedAt) {
-			return x.Objects[i].ID > x.Objects[j].ID
+			return logicalID(x.Objects[i].ID) > logicalID(x.Objects[j].ID)
 		}
 		return x.Objects[i].CreatedAt.After(x.Objects[j].CreatedAt)
 	})
@@ -696,19 +791,40 @@ func (s *Store) List(f Filter) (Page, error) {
 	digest := sha256.Sum256(raw)
 	binding := hex.EncodeToString(digest[:])
 	after := ""
+	var boundary time.Time
 	if f.Cursor != "" {
 		b, e := base64.RawURLEncoding.DecodeString(f.Cursor)
 		if e != nil {
 			return p, Error("INVALID_PARAMS", "invalid cursor")
 		}
 		parts := strings.Split(string(b), "|")
-		if len(parts) != 2 || parts[0] != binding || !uuidRE.MatchString(parts[1]) {
+		if len(parts) == 3 && stable {
+			boundary, e = time.Parse(time.RFC3339Nano, parts[2])
+			if e != nil || boundary.IsZero() {
+				return p, Error("INVALID_PARAMS", "invalid cursor time")
+			}
+			parts = parts[:2]
+		}
+		if len(parts) != 2 || parts[0] != binding || !(uuidRE.MatchString(parts[1]) || workspace && recordID.MatchString(parts[1])) {
 			return p, Error("INVALID_PARAMS", "cursor does not match filters")
 		}
 		after = parts[1]
 	}
-	passed := after == ""
+	var recordSearch *regexp.Regexp
+	if f.RecordQuery != "" {
+		recordSearch, e = regexp.Compile("(?i)" + regexp.QuoteMeta(f.RecordQuery))
+		if e != nil {
+			return p, Error("INVALID_PARAMS", "invalid search query")
+		}
+	}
+	passed := after == "" || !boundary.IsZero()
 	for _, o := range x.Objects {
+		if !boundary.IsZero() && (o.CreatedAt.After(boundary) || o.CreatedAt.Equal(boundary) && logicalID(o.ID) >= after) {
+			continue
+		}
+		if !passed && o.ID != after && logicalID(o.ID) != after {
+			continue // Don't read previous pages' text again.
+		}
 		if !Visible(o.ClientLabel, f.Scope) || f.Type != "" && o.Format != f.Type || f.Source != "" && o.Source != f.Source || f.Client != "" && o.ClientLabel != f.Client || !from.IsZero() && o.CreatedAt.Before(from) || !to.IsZero() && o.CreatedAt.After(to) {
 			continue
 		}
@@ -724,22 +840,62 @@ func (s *Store) List(f Filter) (Page, error) {
 				match = false
 			}
 		}
-		text := o.Title + "\n" + o.Name + "\n" + strings.Join(o.Tags, "\n") + "\n" + o.Note
-		if o.Preview != nil {
-			text += "\n" + *o.Preview
-		}
-		if !match || !strings.Contains(strings.ToLower(text), strings.ToLower(f.Query)) {
+		if !match {
 			continue
 		}
-		if !passed {
-			if o.ID == after {
-				passed = true
+		if f.Query != "" {
+			text := o.Title + "\n" + o.Name + "\n" + strings.Join(o.Tags, "\n") + "\n" + o.Note
+			if o.Preview != nil {
+				text += "\n" + *o.Preview
 			}
+			if !strings.Contains(strings.ToLower(text), strings.ToLower(f.Query)) {
+				if root == nil || o.BlobPath != "" || !recordName.MatchString(o.Name) || !previewContains(root, o.Name, f.Query) {
+					continue
+				}
+			}
+		}
+		if recordSearch != nil {
+			searchRoot := root
+			if o.BlobPath != "" {
+				searchRoot = nil
+			}
+			ok, err := s.recordMatches(o, recordSearch, searchRoot)
+			if err != nil && stable && o.BlobPath != "" {
+				// A move may win after the snapshot but before opening the source.
+				if current, e := s.Show(o.ID, f.Scope); e == nil && current.BlobPath == "" {
+					if r, e := s.Workspace.root(false); e == nil {
+						ok, err = s.recordMatches(current, recordSearch, r)
+						r.Close()
+					}
+				}
+			}
+			if err != nil && workspace {
+				continue
+			}
+			if err != nil {
+				return p, err
+			}
+			if !ok {
+				continue
+			}
+		}
+		if !passed {
+			passed = true
 			continue
 		}
 		if len(p.Items) == f.Limit {
-			p.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(binding + "|" + p.Items[len(p.Items)-1].ID))
+			last := p.Items[len(p.Items)-1]
+			cursor := last.ID
+			if stable {
+				cursor = logicalID(last.ID) + "|" + last.CreatedAt.Format(time.RFC3339Nano)
+			}
+			p.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(binding + "|" + cursor))
 			break
+		}
+		if root != nil && o.BlobPath == "" {
+			if err := s.Workspace.hydrate(root, &o, false); err != nil {
+				continue
+			}
 		}
 		p.Items = append(p.Items, o)
 	}

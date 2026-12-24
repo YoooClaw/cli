@@ -62,6 +62,12 @@ irm https://artifact.yoooclaw.com/cli/install.ps1 | iex
 & ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Version 0.19.0 -Force
 ```
 
+不传 `-Skill` 时只安装 CLI。要同时安装 Skill，请指定 `-Skill claude` 或 `-Skill codex`。省略 `-Edition` 时，首次安装默认个人版，升级保留当前选择。用 `-Edition personal` 切回个人版。以下示例为 Claude 安装企业版。
+
+```powershell
+& ([scriptblock]::Create((irm https://artifact.yoooclaw.com/cli/install.ps1))) -Skill claude -Edition enterprise -Force
+```
+
 如果检测到旧版全局 npm 包，安装器会先确认新的原生 CLI 可执行，再自动运行 `npm uninstall -g @yoooclaw/cli` 清理旧包；传 `-KeepNpm`
 可选择保留。npm 清理异常不会撤销已经验证可用的新版本。
 
@@ -105,6 +111,8 @@ curl -fsSL https://artifact.yoooclaw.com/cli/install-wuying.sh \
   | sh -s -- --skill codex --env development --force
 ```
 
+**首次安装默认个人版，升级时保留已选的 Skill 版本。** 无影和通用安装脚本都支持在 `--skill claude` 或 `--skill codex` 后加 `--edition enterprise` 选择企业版，或加 `--edition personal` 切回个人版。
+
 当前 CLI 的 `--skill` 支持 `claude`、`codex`；该参数直接传给 CLI 的 Skill adapter，未来加入 DeepSeek Harness 等宿主后安装脚本无需改变。`--env` 支持 `development`、`test`、`production`，默认读取 `PHONE_NOTIFICATIONS_ENV`，未设置时使用 `production`，并持久化到 profile 配置供 systemd 服务使用。live 脚本默认安装发布它的同版本 CLI——由于预发布版不会覆盖 live 脚本和 `latest` 标记，默认装到的一定是正式版；也可显式传 `--version`（安装 beta 的唯一途径）、`--dir`、`--profile` 与 `--modify-path`。脚本不会打印 API key，并通过 stdin 写入权限为 `0600` 的共享凭据文件；建议像示例一样引用环境变量，避免在 shell 历史中留下明文。
 
 > `yc update check`（兼容入口 `yc update self`）检查当前账号在灰度平台有资格更新的版本；`yc update install` 交给后台安装进程执行。需要 API Key。
@@ -147,22 +155,30 @@ yoooclaw skills install
 [内置 Skill](skills/) 随 CLI 一起发布。安装 CLI 后，先查看当前版本提供的 Skill，再为使用的 Agent 运行对应的安装命令。
 
 ```sh
-yoooclaw skills list
-yoooclaw skills install --agent codex    # Codex
-yoooclaw skills install --agent claude   # Claude Code
+yoooclaw skills list --agent claude
+yoooclaw skills list --edition enterprise                     # 预览 B 端，不修改配置
+yoooclaw skills install --agent codex                         # 首次默认 C 端
+yoooclaw skills install --agent claude --edition enterprise --force  # 选择 B 端
+yoooclaw skills install --agent claude --force                # 沿用 B 端
+yoooclaw skills install --agent claude --edition personal --force    # 切回 C 端
 ```
 
-运行 `yoooclaw skills targets` 可查看安装目录。升级 CLI 后，为同一 Agent 重新运行安装命令并加上 `--force`，再重启 Agent 会话。
+使用 `yoooclaw skills targets` 查看安装目录。每个目录的 `.yoooclaw-skills.json` 独立保存选择。无配置的旧安装按 C 端处理，即使原来已安装过企业 Skill。B 端额外安装 `yoooclaw-share` 和 `yoooclaw-knowledge`。切回 C 端会移除 CLI 管理的这两个 Skill。两端共用其他 Skill、CLI 命令和 RPC。
+
+新增 Skill 时，将目录名写入 [skills/manifest.json](skills/manifest.json) 的一个分组。`shared` 两版共用，`personal` 仅个人版安装，`enterprise` 仅企业版安装。CI 会检查漏配、重复和无效目录。
+
+OTA 刷新 Claude Skill 时沿用已保存的选择。手动升级后可对原安装目录重新运行安装命令并加 `--force`，再重启 Agent 会话。
 
 | Skill                           | 说明 |
 | ------------------------------- | ---- |
 | `yoooclaw-media-generate`     | 使用 Python 3 生成图片和最长 30 秒的视频；从 `~/.config/yoooclaw/credentials` 读取 `MODEL_PROXY_API_KEY` |
-| `yoooclaw-context-query`        | 查询最新通知、日程、位置、健康统计、语音输入、录音/转写、已抓取网页、同步图片及跨来源本地上下文的唯一查询 Skill |
+| `yoooclaw-context-query`        | 查询手机上传记录、已保存文件、通知、日程、位置、健康、语音输入、录音、网页和同步图片，支持跨来源查询 |
 | `yoooclaw-context-to-memory` | 从通知、日程、位置、健康与网页提炼有来源的记忆，验证持久写入后确认精确批次 |
+| `yoooclaw-knowledge`            | 通过 `yoooclaw knowledge` 查询本组织知识库并回答问题，按需注明出处 |
 | `yoooclaw-voice-hotwords`       | 查看、添加和删除云端语音识别热词 |
 | `yoooclaw-light`                | 通过独立 CLI 播放一次性灯效并管理「通知 → 灯效」持久规则 |
-| `yoooclaw-todo`                 | 个人待办的查询、创建、修改、完成 / 恢复与删除；泛指日程 / 待办时默认使用，删除前确认 |
-| `yoooclaw-data`                  | 保存文件、文本和二进制数据，并按标签、来源或时间查找已存内容 |
+| `yoooclaw-todo`                 | 管理个人 App 待办，查询指定的待办列表或事项 |
+| `yoooclaw-share`                | 发起、转发和查询企业分享，读取分享文本、下载文件 |
 | `yoooclaw-data-transfer`        | 默认通过 OSS 任务 ID、也可用本地包在两个环境之间迁移数据（通知、录音、网页，可选音频/图片），与 OpenClaw 插件 `ntf transfer` 的包互通 |
 | `yoooclaw-tunnel-debug`         | 排查鉴权、daemon、ingest、Relay WebSocket 与手机同步链路（🟡） |
 
@@ -554,6 +570,18 @@ yoooclaw recording events --id <recording-id> --watch
 
 录音配置落在当前 profile 的 `recordings/asr-config.json`。`recording events` 默认合并 `mobile_app` 的 `recordings/state/events.jsonl` 与 `capture_app` 的 `voice/recordings/state/events.jsonl`，按事件时间排序返回；每条事件都带 `sourceType`，合并结果仍可区分来源。`transcripts/` / `summaries/` 文件名约定为 `<YYYYMMDDHH>_<标题>_<id>.md`，按文件名即可时间排序（升级前的旧文件保留原名，不做批量迁移）。经 `/gateway/recordings.*` 写入的录音会打上发起写入的 api-key 对应 `clientLabel`，读侧（`recording list/status/events`）同样按这个标签隔离——通过 Relay 隧道或某个 api-key 接入的客户端只能看到自己名下的录音，本机 loopback / gateway token 请求不受限，`synced-web-page` 与相关端点同理。
 
+### 通过 Relay 分享
+
+用 `yc share send --file-name '报价单.pdf' --to-name '张三'` 分享上传文件，用 `yc share send --recording-name '产品周会' --to-name '李四'` 分享录音总结，用 `yc share reshare --title '培训指南' --to-name '张三'` 转发收件记录。CLI 自动校验文件。重名时先选候选项，再给原命令加上 `--pick 短编号`。所有分享均可由组织管理员审阅。仅管理员可见用 `--scope organization`，全员可见须经用户确认后使用 `--scope all --confirm-all`。分享本地文件和录音总结需要 daemon。文件任务仅在 `completed` 时成功。详见[自然语言分享](docs/design/natural-language-share.md)。
+
+Agent 通过 `yc share` 查询企业分享，无需启动 daemon。`yc share overview --date today --tz Asia/Shanghai` 按“我收到的”和“我发出的”分组，组织管理员还会看到“其他同事的分享”。普通成员的结果省略 `others`。收件按首次收到时间筛选，发件及组织记录按创建时间筛选。按分享 ID 去重，同一条记录只计一次。`total` 和分组 `count` 覆盖全部匹配项，`--limit`（默认 20）和 `--offset` 按组分页。只查数量时加 `--count-only`。
+
+`yc share list --date today` 查看今天收到的分享，`yc share count --scope sent` 统计已发送数量。管理员用 `yc share list --scope organization` 或 `yc share count --scope organization` 查询或统计本组织全部分享，查看详情和下载时带 `--organization`。`--scope public` 仅查全员可见的分享。`yc share list --keyword 星河` 按标题、分享人或文本正文搜索，不搜索文件内容。`yc share get <assetId>` 按需取正文，`--recipients` 查看可见接收人。`yc share download <assetId>` 返回校验后的临时文件路径，使用 `--output <新文件>` 可另存。`yc share status <requestId>` 查询本人发起的文件任务，需 Pixiu 支持 Agent 进度接口。
+
+两种分享均须由 APP 生成 `requestId`（UUID）。网络重试沿用原 ID 和原参数，主动再次分享使用新 ID。参数冲突返回 `REQUEST_CONFLICT`。`recordings.share` 必须传 `recordingId` 和 `sourceType`（`mobile_app` 或 `capture_app`），仅分享 Markdown 总结。APP 直接 POST 到 `/api/message/messageBridge/send`，`path` 填 `gateway/recordings.share` 或 `gateway/files.share`，`payload` 填业务参数 JSON 字符串。解析响应 `data.body` 并检查 `ok`。必填 `shareScope`，可选 `organization`（仅管理员审阅）、`members`（指定成员）、`all`（全组织可见）。仅 `members` 传 `shareTo`（1–100 项）。组织与个人混选按 `members` 提交。管理员可审阅所有分享。转发已收到的资产由 APP 直接调用 Pixiu。
+
+使用 `files.share` 前，在 daemon 环境中用 `YOOOCLAW_SHARE_ROOT` 指定专用产物目录，例如 `/home/admin/workspace/output`。多凭据时还需用 `YOOOCLAW_SHARE_LABEL` 绑定 Relay 客户端。此例中 APP 传 `filePath` 为 `/workspace/output/report.pdf`，每次分享生成 UUID 作为 `requestId`，网络重试沿用原 ID。RPC 返回受理结果，APP 通过 `GET /pixiu/app/v1/share-tasks/{requestId}` 查询最终状态。daemon 需要临时磁盘空间保存文件副本，分片续传与 STS 刷新仅在本次后台任务内有效。
+
 ### 数据迁移
 
 `yoooclaw transfer` 以明文数据包在两个环境之间搬运本地数据（换电脑、重装、另一个 profile）。默认推荐通过 OSS 任务中转：
@@ -694,6 +722,7 @@ yc daemon restart
 yc data put ./财报.pdf --title '季度财报' --tag finance
 cat notes.md | yc data put - --name notes.md --mime text/markdown --tag meeting
 yc data put --text '下周切换灰度' --source agent --meta '{"project":"demo"}'
+yc data list --source harness-records --format json
 yc data list --tag finance --type pdf --format json
 yc data show OBJECT_ID
 yc data get OBJECT_ID --out ./copy.pdf
@@ -707,7 +736,7 @@ yc data gc
 
 `put/rm/gc` 要求 daemon 已运行（`yc daemon start`），不会自动启动；读取可离线。`get` 的目标文件必须不存在；`cat` 向终端输出二进制需 `--force`。每次写入新建不可变 UUID 对象，SHA-256 blob 去重。`--idempotency-key` 在同一客户端下对相同字节返回原对象，不同字节返回冲突。`--meta` 接受 JSON 对象或 `@file`；`--max-bytes` 增加客户端上限。
 
-检索支持 `--type/--tag/--source/--client/--from/--to/--query/--limit/--cursor`，重复标签为 AND；时间是包含边界的 RFC3339，纯日期表示 UTC 零点。query 仅匹配标题、文件名、标签、备注及最多 2 KiB UTF-8 预览。分页使用返回的 `nextCursor`，保持过滤条件不变。
+检索支持 `--type/--tag/--source/--client/--from/--to/--query/--limit/--cursor`，重复标签为 AND；时间是包含边界的 RFC3339，纯日期表示 UTC 零点。已绑定工作区时，默认列表合并私有库和 Context 文件，搜索匹配元数据和最多 2 KiB 的预览。指定 `--source harness-records` 时，按标题、附件名或文本消息正文搜索上传记录。分页使用返回的 `nextCursor`，保持过滤条件不变。
 
 默认配置：`data.maxObjectBytes=33554432`（32 MiB，硬上限 64 MiB），`data.maxInlineBytes=524288`（Relay 解码后 512 KiB），`data.quotaBytes=1073741824`（1 GiB），`data.retentionDays=null`（永久保留）。正数 retention 在启动和写入时按创建时间清理。配额按去重后的磁盘 blob 统计；删除对象后需 GC 回收无引用 blob。
 
@@ -716,7 +745,7 @@ HTTP：`POST /data` 上传原始 body，query 传元数据，`Idempotency-Key` �
 网页记录页还支持 `data.capabilities`、`data.upload.begin/chunk/status/commit/abort`。任意文件可以通过 Relay 分块上传和下载，无需新增平台 OSS 上传接口；文字、小文件继续用 `data.write`，已有 OSS 文件继续用 `data.import`。上传会话可断点恢复，只有提交后的 `succeeded + objectId` 表示保存成功。完整请求、权限和恢复约定见[记录与文件传输接口](docs/design/data-records-relay.md)。
 
 
-本机写入标记 `local`，API key/Relay 只能访问自身 label 和共享历史对象。数据位于 `<profile>/data/`，目录 0700、文件 0600，**未静态加密，请勿保存高敏感密钥**。不接入 sync、memory、transfer。`daemon status` 提供用量及 `data` capability，`doctor` 检查目录与索引。详见 [data Skill](skills/yoooclaw-data/SKILL.md)。
+本机写入标记 `local`，API key/Relay 只能访问自身 label 和共享历史对象。私有数据位于 `<profile>/data/`，目录 0700、文件 0600，**未静态加密，请勿保存高敏感密钥**。不接入 sync、memory、transfer。`daemon status` 提供用量及 `data` capability，`doctor` 检查目录与索引。详见 [文件查询说明](skills/yoooclaw-context-query/references/data.md)。
 
 已通过现有 OSS 上传流程上传的大文件，可以异步导入：
 

@@ -80,6 +80,6 @@ func (e *Error) WithHint(hint string) *Error {
 
 // NotImplemented 返回脚手架占位错误。
 func NotImplemented(command string) *Error {
-	return New(CodeNotImplemented, fmt.Sprintf("命令 `%s` 尚未实现", command)).
-		WithHint("该命令处于脚手架阶段，后续逐步落地")
+	return New(CodeNotImplemented, fmt.Sprintf("Command %s is not implemented", command)).
+		WithHint("This command is reserved for a future implementation")
 }

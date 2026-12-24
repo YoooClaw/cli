@@ -18,8 +18,8 @@ Let `X` be the requested count. Default to 700 when no count is given.
 
 - `X ≤ 3000`: set `N=X`.
 - `X > 3000`: set `N=3000` and disclose that only the most recent 3000 notifications are covered.
-- Convert a previous-summary time such as `YYYY年M月D日 HH:mm` to ISO 8601 with the local timezone and pass it as `--from`.
-- Resolve today/yesterday/relative dates from the local system date rather than model memory.
+- Convert a previous-summary time such as `YYYY年M月D日 HH:mm` to ISO 8601 in the timezone of the quoted time and pass it as `--from`.
+- Resolve relative dates from the current clock in the user’s timezone. Use `+today` when that timezone matches the host. Otherwise pass explicit offsets for the requested day. Notification search includes both endpoints, so use the last millisecond before the next midnight for `--to`.
 
 ### 2. Run exactly one summary path
 

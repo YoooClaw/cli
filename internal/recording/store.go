@@ -241,16 +241,16 @@ func (s *Storage) Init() error {
 		if err := fsutil.EnsureDir(dir, fsutil.DirMode); err != nil {
 			// 录音目录不可用时只降级录音域，不阻断其他 daemon 域启动。
 			s.loadErr = err
-			s.logger.Error(diagnostics.SafeLogText("录音目录初始化失败，录音域降级: " + err.Error()))
+			s.logger.Error(diagnostics.SafeLogText("Recording directory initialization failed; storage degraded: " + err.Error()))
 			return nil
 		}
 	}
 	if err := s.loadIndex(); err != nil {
 		s.loadErr = err
-		s.logger.Error(diagnostics.SafeLogText("录音索引读取失败，录音域降级: " + err.Error()))
+		s.logger.Error(diagnostics.SafeLogText("Recording index read failed; storage degraded: " + err.Error()))
 		return nil
 	}
-	s.logger.Info("录音存储已初始化: " + s.dir)
+	s.logger.Info("Recording storage initialized: " + s.dir)
 	return nil
 }
 
@@ -345,7 +345,7 @@ func (s *Storage) normalizeIndexLocked(wrapper *indexWrapper) bool {
 		case "transcribing":
 			wrapper.Recordings[i].Status = "transcribe_failed"
 			if strings.TrimSpace(wrapper.Recordings[i].LastError) == "" {
-				wrapper.Recordings[i].LastError = "转写任务已中断，请重新发起转写"
+				wrapper.Recordings[i].LastError = "Transcription interrupted. Request a new transcription"
 			}
 			wrapper.Recordings[i].UpdatedAt = now
 			needsRewrite = true
@@ -379,7 +379,7 @@ func (s *Storage) normalizeIndexLocked(wrapper *indexWrapper) bool {
 				entry.AudioStatus = AudioStatusPending
 				entry.Metadata.FileSizeDisplay = ""
 				if strings.TrimSpace(entry.LastError) == "" {
-					entry.LastError = "本地音频文件缺失，等待重新下载"
+					entry.LastError = "Local audio missing; awaiting download"
 				}
 				entry.UpdatedAt = now
 				needsRewrite = true
@@ -427,20 +427,20 @@ func (s *Storage) refreshIndexLocked() {
 	}
 	wrapper, exists, err := readRecordingIndex(s.indexPath)
 	if err != nil {
-		s.logger.Error(diagnostics.SafeLogText("录音索引被外部修改后无法解析，保留内存索引: " + err.Error()))
+		s.logger.Error(diagnostics.SafeLogText("Cannot parse externally modified recording index. Retaining memory index: " + err.Error()))
 		return
 	}
 	if !exists {
-		s.logger.Error("录音索引被外部删除，保留内存索引等待重建: " + s.indexPath)
+		s.logger.Error("Recording index removed externally. Retaining memory index until rebuild: " + s.indexPath)
 		return
 	}
 	needsRewrite := s.normalizeIndexLocked(&wrapper)
 	s.index = wrapper
 	s.rememberIndexStampLocked()
-	s.logger.Info("检测到录音索引被外部修改，已按磁盘内容重新加载: " + s.indexPath)
+	s.logger.Info("External change detected; reloaded recording index from disk: " + s.indexPath)
 	if needsRewrite {
 		if err := s.saveIndexLocked(); err != nil {
-			s.logger.Error(diagnostics.SafeLogText("重新加载后规范化录音索引失败: " + err.Error()))
+			s.logger.Error(diagnostics.SafeLogText("Cannot normalize reloaded recording index: " + err.Error()))
 		}
 	}
 }
@@ -536,7 +536,7 @@ func (s *Storage) Ingest(recordingID string, metadata Metadata, clientLabel stri
 			if err := s.saveIndexLocked(); err != nil {
 				return Entry{}, err
 			}
-			s.logger.Info(diagnostics.SafeLogText("录音元数据已更新: " + recordingID + "（同音频，保留状态 " + entry.Status + "）"))
+			s.logger.Info(diagnostics.SafeLogText("Recording metadata updated: " + recordingID + " (same audio; retaining status " + entry.Status + ")"))
 			return *entry, nil
 		}
 
@@ -562,7 +562,7 @@ func (s *Storage) Ingest(recordingID string, metadata Metadata, clientLabel stri
 		if err := s.saveIndexLocked(); err != nil {
 			return Entry{}, err
 		}
-		s.logger.Info(diagnostics.SafeLogText("录音元数据已更新: " + recordingID))
+		s.logger.Info(diagnostics.SafeLogText("Recording metadata updated: " + recordingID))
 		return *entry, nil
 	}
 
@@ -588,7 +588,7 @@ func (s *Storage) Ingest(recordingID string, metadata Metadata, clientLabel stri
 		s.index.Recordings = s.index.Recordings[:len(s.index.Recordings)-1]
 		return Entry{}, err
 	}
-	s.logger.Info(diagnostics.SafeLogText("录音元数据已入库: " + recordingID))
+	s.logger.Info(diagnostics.SafeLogText("Recording metadata saved: " + recordingID))
 	return entry, nil
 }
 
@@ -817,7 +817,7 @@ func (s *Storage) UpdateStatus(recordingID, newStatus string) (Entry, error) {
 	if err := s.replaceEntryLocked(idx, entry); err != nil {
 		return Entry{}, err
 	}
-	s.logger.Info(diagnostics.SafeLogText("录音状态更新: " + recordingID + " -> " + newStatus))
+	s.logger.Info(diagnostics.SafeLogText("Recording status updated: " + recordingID + " -> " + newStatus))
 	return entry, nil
 }
 
@@ -844,7 +844,7 @@ func (s *Storage) MarkResultWritten(recordingID string) (Entry, error) {
 	if err := s.replaceEntryLocked(idx, entry); err != nil {
 		return Entry{}, err
 	}
-	s.logger.Info(diagnostics.SafeLogText("录音结果已写入: " + recordingID))
+	s.logger.Info(diagnostics.SafeLogText("Recording result written: " + recordingID))
 	return entry, nil
 }
 
@@ -893,8 +893,10 @@ func (s *Storage) markResultAudioPending(entry *Entry, nextURL string) {
 		}
 	}
 	entry.AudioStatus = AudioStatusPending
-	if strings.HasPrefix(entry.LastError, "音频下载失败:") ||
-		entry.LastError == "本地音频文件缺失，等待重新下载" {
+	if strings.HasPrefix(entry.LastError, "Audio download failed:") ||
+		strings.HasPrefix(entry.LastError, "音频下载失败:") ||
+		entry.LastError == "本地音频文件缺失，等待重新下载" ||
+		entry.LastError == "Local audio missing; awaiting download" {
 		entry.LastError = ""
 	}
 }
@@ -1021,14 +1023,14 @@ func (s *Storage) CommitResultAudioDownloaded(recordingID, ossURL, stagedPath, f
 		// 空间不足时状态落盘可能也失败；先改内存索引，保证当前进程查询能
 		// 看到 audio_status=failed/errorCode=STORAGE_FULL。
 		entry.AudioStatus = AudioStatusFailed
-		entry.LastError = "音频保存失败: " + err.Error()
+		entry.LastError = "Cannot save audio: " + err.Error()
 		entry.ErrorCode = storageErrorCode(err)
 		entry.UpdatedAt = nowISO()
 		// entry 是索引条目的值拷贝，必须先写回内存索引再持久化，
 		// 否则查询仍会看到 downloading。
 		s.index.Recordings[idx] = entry
 		if saveErr := s.saveIndexLocked(); saveErr != nil {
-			s.logger.Error(diagnostics.SafeLogText("录音音频失败状态写入失败: " + saveErr.Error()))
+			s.logger.Error(diagnostics.SafeLogText("Cannot save recording audio failure status: " + saveErr.Error()))
 		}
 		return false, err
 	}
@@ -1044,7 +1046,7 @@ func (s *Storage) CommitResultAudioDownloaded(recordingID, ossURL, stagedPath, f
 	if err := s.replaceEntryLocked(idx, entry); err != nil {
 		if code := storageErrorCode(err); code != "" {
 			entry.AudioStatus = AudioStatusFailed
-			entry.LastError = "音频状态保存失败: " + err.Error()
+			entry.LastError = "Cannot save audio status: " + err.Error()
 			entry.ErrorCode = code
 			// 状态落盘失败时也先更新内存索引，保证当前进程查询可见。
 			s.index.Recordings[idx] = entry

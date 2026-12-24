@@ -250,16 +250,16 @@ func Commit(p paths.Paths, source, token string) (map[string]any, error) {
 	if s.LastCommitRemaining == nil {
 		// Older checkpoints did not persist the fetch-time remainder. Do not invent zero.
 		result["nextAction"] = "follow_previous_batch"
-		result["message"] = "已确认该批次。旧提交记录未保存剩余数，请沿用原批次的 remainingInScope 和本轮批次上限；不要仅为验证提交成功而再次调用 next 或 scan。"
+		result["message"] = "Batch acknowledged. This older acknowledgment has no remaining count. Use the original remainingInScope and batch limit. No additional next or scan call is needed."
 	} else {
 		result["remainingInScope"] = *s.LastCommitRemaining
 		result["remainingBasis"] = "batch-fetch-time"
 		if *s.LastCommitRemaining == 0 {
 			result["nextAction"] = "stop"
-			result["message"] = "该批次读取时，所选范围内没有剩余待处理记录。本来源本轮处理结束，无需再次调用 next 或 scan 验证；其他已选来源可继续。本提示不代表提交时没有新数据到达。"
+			result["message"] = "At fetch time there were no more pending records in scope. Finish this source for the run and continue other selected sources. New records may have arrived since the fetch."
 		} else {
 			result["nextAction"] = "continue_if_within_limit"
-			result["message"] = "该批次读取时，所选范围内仍有待处理记录。仅在本来源本轮未达到 3 个非空批次上限时，沿用原范围继续 next；达到上限则结束本来源并报告剩余。本提示不是提交时的实时扫描。"
+			result["message"] = "At fetch time more records remained in scope. Continue with next under the same scope only if fewer than three nonempty batches were processed for this source in this run. Otherwise report the remaining count."
 		}
 	}
 	return result, nil

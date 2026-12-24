@@ -1,0 +1,17 @@
+{
+  "shared": [
+    "yoooclaw-context-query",
+    "yoooclaw-context-to-memory",
+    "yoooclaw-data-transfer",
+    "yoooclaw-light",
+    "yoooclaw-media-generate",
+    "yoooclaw-todo",
+    "yoooclaw-tunnel-debug",
+    "yoooclaw-voice-hotwords"
+  ],
+  "personal": [],
+  "enterprise": [
+    "yoooclaw-knowledge",
+    "yoooclaw-share"
+  ]
+}
