@@ -101,7 +101,7 @@ func (s *Storage) ValidateResultWrite(params ResultWriteParams) error {
 		return errors.New("recordingId is required")
 	}
 	// 兜底（daemon 入口已校验）：recordingID 会拼进落盘文件名。
-	if !fsutil.IsSafeName(recordingID) || strings.ContainsFunc(params.RecordingID, unicode.IsControl) {
+	if !ValidID(recordingID) || strings.ContainsFunc(params.RecordingID, unicode.IsControl) {
 		return errors.New("recordingId is invalid")
 	}
 	oss := resultOssURL(params)

@@ -578,9 +578,26 @@ Agent 通过 `yc share` 查询企业分享，无需启动 daemon。`yc share ove
 
 `yc share list --date today` 查看今天收到的分享，`yc share count --scope sent` 统计已发送数量。管理员用 `yc share list --scope organization` 或 `yc share count --scope organization` 查询或统计本组织全部分享，查看详情和下载时带 `--organization`。`--scope public` 仅查全员可见的分享。`yc share list --keyword 星河` 按标题、分享人或文本正文搜索，不搜索文件内容。`yc share get <assetId>` 按需取正文，`--recipients` 查看可见接收人。`yc share download <assetId>` 返回校验后的临时文件路径，使用 `--output <新文件>` 可另存。`yc share status <requestId>` 查询本人发起的文件任务，需 Pixiu 支持 Agent 进度接口。
 
-两种分享均须由 APP 生成 `requestId`（UUID）。网络重试沿用原 ID 和原参数，主动再次分享使用新 ID。参数冲突返回 `REQUEST_CONFLICT`。`recordings.share` 必须传 `recordingId` 和 `sourceType`（`mobile_app` 或 `capture_app`），仅分享 Markdown 总结。APP 直接 POST 到 `/api/message/messageBridge/send`，`path` 填 `gateway/recordings.share` 或 `gateway/files.share`，`payload` 填业务参数 JSON 字符串。解析响应 `data.body` 并检查 `ok`。必填 `shareScope`，可选 `organization`（仅管理员审阅）、`members`（指定成员）、`all`（全组织可见）。仅 `members` 传 `shareTo`（1–100 项）。组织与个人混选按 `members` 提交。管理员可审阅所有分享。转发已收到的资产由 APP 直接调用 Pixiu。
+两种分享均须由 APP 生成 `requestId`（UUID）。网络重试沿用原 ID 和原参数，主动再次分享使用新 ID。参数冲突返回 `REQUEST_CONFLICT`。`recordings.share` 必须传 `recordingId` 和 `sourceType`（`mobile_app` 或 `capture_app`），分享索引中指定的文本总结。APP 直接 POST 到 `/api/message/messageBridge/send`，`path` 填 `gateway/recordings.share` 或 `gateway/files.share`，`payload` 填业务参数 JSON 字符串。解析响应 `data.body` 并检查 `ok`。必填 `shareScope`，可选 `organization`（仅管理员审阅）、`members`（指定成员）、`all`（全组织可见）。`members` 必须传非空 `shareTo`。`organization` 和 `all` 可省略该字段，也可传 `null` 或 `[]`。组织与个人混选按 `members` 提交。管理员可审阅所有分享。转发已收到的资产由 APP 直接调用 Pixiu。
 
-调用 `files.share` 时，daemon 自动在 `filePath` 前补齐 `/home/admin`，无需配置产物目录。重复斜杠、`.` 和目录内的 `..` 会自动归一化。绑定的客户端可分享该目录下其他位置的普通文件，隐藏路径、链接和 `Context` 记录除外。多凭据时仍需用 `YOOOCLAW_SHARE_LABEL` 绑定 Relay 客户端。例如分享 `/home/admin/WuyingArtifacts/report.pdf` 时，APP 传 `filePath` 为 `/WuyingArtifacts/report.pdf`，每次分享生成 UUID 作为 `requestId`，网络重试沿用原 ID。RPC 返回受理结果，APP 通过 `GET /pixiu/app/v1/share-tasks/{requestId}` 查询最终状态。daemon 需要临时磁盘空间保存文件副本，分片续传与 STS 刷新仅在本次后台任务内有效。
+调用 `files.share` 时，APP 可在 `payload` 中传入可选字符串 `artifactPrefix`（运行 CLI 的机器上的绝对目录），仅对当次请求生效。省略、传 `null` 或空字符串时使用本机 `data.artifactPrefix`。未配置时使用运行 daemon 的系统用户主目录，如 `/home/admin` 或 `C:/Users/YJH`。非空相对前缀报 `INVALID_PARAMS`。网络重试保持前缀和路径不变。
+
+```json
+{
+  "requestId": "8054e385-2f21-43c4-8fa0-9f582e32a261",
+  "artifactPrefix": "/srv/outputs",
+  "filePath": "/WuyingArtifacts/report.pdf",
+  "shareScope": "organization"
+}
+```
+
+本次读取 `/srv/outputs/WuyingArtifacts/report.pdf`，不修改本机配置。执行 `yc config set data.artifactPrefix /srv/outputs` 后运行 `yc daemon restart` 生效。使用 `yc config unset data.artifactPrefix` 并重启可恢复默认值。APP 可以传 `/WuyingArtifacts/report.pdf` 或含当前前缀的完整路径，前缀只拼接一次。
+
+APP 发起的分享沿用当前 Relay 连接的 API Key。本机直接执行 `yc share send` 时使用当前激活的 Key。可按路径分享前缀下的普通文件，包括隐藏文件、隐藏目录中的文件、`Context` 文件和硬链接。符号链接的目标必须在前缀内。若显式配置文件系统根目录（如 `/` 或 `D:/`），已鉴权的分享请求也能读取该卷下进程有权限访问的私有文件。
+
+分享上传记录时用 `yc share send --data-id ID` 或 `--file-name NAME` 配合分享范围，普通存储和 Context 均支持。文本记录直接分享正文。文件大小、文件名长度、标题与正文长度、接收人数由 Pixiu 判断。可用 `--to` 传成员 ID 或手机号，由 Pixiu 判断本次操作是否支持该接收人。按姓名指定时用 `--to-name`。文件下载可以持续超过一小时，连续五分钟未收到数据才会触发传输超时。
+
+每次主动分享生成新的 UUID 作为 `requestId`，网络重试沿用原 ID。RPC 返回受理结果，APP 通过 `GET /pixiu/app/v1/share-tasks/{requestId}` 查询最终状态。daemon 需要临时磁盘空间保存文件副本，分片续传与 STS 刷新仅在本次后台任务内有效。
 
 ### 数据迁移
 
@@ -736,7 +753,9 @@ yc data gc
 
 `put/rm/gc` 要求 daemon 已运行（`yc daemon start`），不会自动启动；读取可离线。`get` 的目标文件必须不存在；`cat` 向终端输出二进制需 `--force`。每次写入新建不可变 UUID 对象，SHA-256 blob 去重。`--idempotency-key` 在同一客户端下对相同字节返回原对象，不同字节返回冲突。`--meta` 接受 JSON 对象或 `@file`；`--max-bytes` 增加客户端上限。
 
-检索支持 `--type/--tag/--source/--client/--from/--to/--query/--limit/--cursor`，重复标签为 AND；时间是包含边界的 RFC3339，纯日期表示 UTC 零点。已绑定工作区时，默认列表合并私有库和 Context 文件，搜索匹配元数据和最多 2 KiB 的预览。指定 `--source harness-records` 时，按标题、附件名或文本消息正文搜索上传记录。分页使用返回的 `nextCursor`，保持过滤条件不变。
+启用工作区的所有 profile（包括 `test` 和 `prod`）与 Thread 共用同一个 `~/Context`，能读到彼此写入的普通文件。各 profile 单独保存元数据。当前激活的 Key 能递归查询和分享普通文件，包括隐藏文件和指向工作区内部文件的软链接。配置多个 Key 时，新上传的记录写入各账号的私有库，其他 Key 只能查自己的私有记录。无影云电脑默认启用工作区，其他电脑可在对应 profile 设置 `data.contextRecords=true`。
+
+检索支持 `--type/--tag/--source/--client/--from/--to/--query/--limit/--cursor`，重复标签为 AND；时间是包含边界的 RFC3339，纯日期表示 UTC 零点。已绑定工作区时，默认列表合并私有库和 Context 文件，搜索匹配元数据和最多 2 KiB 的预览。指定 `--source harness-records` 时，按标题、附件名或文本消息正文搜索上传记录。APP 默认每页 50 条，单页最多 50 条。请求更多时仍按 50 条分页。本机列表支持更大的 `--limit`。两端的响应接近 2 MiB 时也会分页，使用 `nextCursor` 继续，保持过滤条件不变。
 
 默认配置：`data.maxObjectBytes=33554432`（32 MiB，硬上限 64 MiB），`data.maxInlineBytes=524288`（Relay 解码后 512 KiB），`data.quotaBytes=1073741824`（1 GiB），`data.retentionDays=null`（永久保留）。正数 retention 在启动和写入时按创建时间清理。配额按去重后的磁盘 blob 统计；删除对象后需 GC 回收无引用 blob。
 

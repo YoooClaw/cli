@@ -12,11 +12,9 @@ import (
 // ChunkBytes bounds both memory and JSON Relay frames independently of object size.
 const ChunkBytes = 256 << 10
 
-// recordMatches runs only after checking visibility and metadata filters.
-func (s *Store) recordMatches(o Object, query *regexp.Regexp, root *os.Root) (bool, error) {
-	if query.MatchString(o.Title) {
-		return true, nil
-	}
+// IsTextRecord shares the legacy fallback between search and sharing. A
+// named text attachment is a file unless the App marked it as a message.
+func (o Object) IsTextRecord() bool {
 	var meta struct {
 		Kind string `json:"kind"`
 	}
@@ -25,8 +23,15 @@ func (s *Store) recordMatches(o Object, query *regexp.Regexp, root *os.Root) (bo
 	if len(o.Meta) > 0 {
 		_ = json.Unmarshal(o.Meta, &meta)
 	}
-	text := meta.Kind == "text" || (meta.Kind == "" && o.Name == "" && o.Format == "text")
-	if !text {
+	return meta.Kind == "text" || (meta.Kind == "" && o.Name == "" && o.Format == "text")
+}
+
+// recordMatches runs only after checking visibility and metadata filters.
+func (s *Store) recordMatches(o Object, query *regexp.Regexp, root *os.Root) (bool, error) {
+	if query.MatchString(o.Title) {
+		return true, nil
+	}
+	if !o.IsTextRecord() {
 		return query.MatchString(o.Name), nil
 	}
 	if o.Preview != nil {
@@ -40,7 +45,7 @@ func (s *Store) recordMatches(o Object, query *regexp.Regexp, root *os.Root) (bo
 	var file *os.File
 	var err error
 	if root != nil {
-		file, _, err = openRecord(root, o.Name)
+		file, _, err = openRecord(root, o.workspacePath())
 	} else {
 		path, e := s.Path(o)
 		if e != nil {

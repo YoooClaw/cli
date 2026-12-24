@@ -18,17 +18,17 @@ yc --format json share reshare --title '培训指南' --sender '王五' --to-nam
 
 | User's item | Command before adding the audience |
 |---|---|
-| Phone upload or Context file | `send --file-name '报价单.pdf'` with the exact file name and extension. Keep file contents closed. |
-| Generated artifact | `send --artifact '/WuyingArtifacts/…/report.pdf'` with the exact output path. Strip only the leading `/home/admin`. |
+| Uploaded record or Context file | Use `send --data-id ID` for a selected record. If only the exact filename is known, use `send --file-name '报价单.pdf'`. Text records send their body directly. Keep file contents closed. |
+| Generated artifact | `send --artifact '/WuyingArtifacts/…/report.pdf'` with the exact output path. Pass the path as received. The client applies the configured prefix once. |
 | Local recording summary | `send --recording-name '产品周会'` with the title or recording name. The CLI checks phone and desktop. A missing summary requires generation first. Share only the summary. |
 | Selected text, notification summary or AI reply | `send --text-stdin` with optional `--title TITLE`. Supply only the selected text via a quoted here-document delimiter absent from the text. Show new drafts for approval before sending. |
-| Received text or file | `reshare --title '培训指南'`. Add `--sender '王五'` when the user specifies the sender. For an untitled item, use `reshare ASSET_ID` only from an identified received record with `canReshare=true`. Keep forwards on the original asset. |
+| Received text or file | `reshare --title '培训指南'`. Add `--sender '王五'` when the user specifies the sender. When the received item is already identified, use `reshare ASSET_ID` directly. Respect Pixiu’s permission decision. Keep forwards on the original asset. |
 
 Resolve references such as “the latest upload” from the conversation or read-only metadata first. Use `yc data list --source harness-records`, `yc recording list --source all` or `yc share list --scope received` only when needed. Check the user's time, sender and source constraints. Ask about unresolved references. Never download, copy or re-upload a restricted share.
 
 ## 2. Add the audience
 
-- Named colleagues, including organization plus people — repeat `--to-name '张三'` for each colleague (1–100). Administrators can also review the share. If the user requires privacy from administrators, explain and wait.
+- Named colleagues, including organization plus people — repeat `--to-name '张三'` for each colleague. Administrators can also review the share. If the user requires privacy from administrators, explain and wait.
 - Organization only (“分享给组织”) — add `--scope organization` for administrator review. Ask who belongs to an unspecified team or group.
 - Everyone (“全公司”, “全体成员”) — get the organization name with `yc share targets`. Show the exact item and organization and ask if every member should see it. **Stop for the user's next reply.** Only after explicit confirmation append `--scope all --confirm-all`. Reconfirm after any change to the account, item or audience.
 

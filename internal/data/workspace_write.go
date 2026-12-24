@@ -183,12 +183,22 @@ func recordFileName(m Metadata) string {
 }
 
 func recordCandidate(name string, n int) (string, error) {
-	if n == 0 {
+	if n == 0 && len(name) <= 255 {
 		return name, nil
 	}
 	ext := filepath.Ext(name)
+	if len(ext) > 64 || ext == name {
+		ext = ""
+	}
 	stem := strings.TrimSuffix(name, ext)
-	tail := fmt.Sprintf(" (%d)%s", n, ext)
+	tail := ext
+	if n > 0 {
+		tail = fmt.Sprintf(" (%d)%s", n, ext)
+	}
+	if len(name) > 255 {
+		sum := sha256.Sum256([]byte(name))
+		tail = "-" + hex.EncodeToString(sum[:6]) + tail
+	}
 	for len(stem) > 0 && len(stem)+len(tail) > 255 {
 		_, size := utf8.DecodeLastRuneInString(stem)
 		stem = stem[:len(stem)-size]
@@ -205,8 +215,8 @@ func (s *Store) validateMetadata(m *Metadata) error {
 	}
 	// The generic blob store strips parent components. Context uses the Web naming rules.
 	name := recordFileName(*m)
-	if len(name) > 255 {
-		return Error("INVALID_PARAMS", "record name too long")
+	if len(name) > 255 && m.Title == "" {
+		m.Title = name
 	}
 	m.Name = ""
 	if err := validate(m); err != nil {

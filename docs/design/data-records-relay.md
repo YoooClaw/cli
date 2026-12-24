@@ -7,12 +7,15 @@ models, execute attachments, or create a chat conversation.
 
 ## Wuying Context preview
 
-The gateway keeps `data-records/1`. On the default profile of a Linux desktop
+The gateway keeps `data-records/1`. On every profile of a Linux desktop
 with `/opt/ac-linux-agent` or the executable `/opt/wuying-agent-runner/bin/wuying-agent-runner`,
 `source: "harness-records"` switches inline writes,
 new chunked uploads and filtered lists to the desktop user's `~/Context`.
-For remote access the authenticated label must match the sole configured API
-key. Other profiles, multi-key remote requests, generic data and OSS imports
+Only the active API key can read the desktop workspace. Enabled profiles share
+the same ordinary files with Thread. Metadata and receipts remain under each
+profile. With multiple keys, new App writes use each account's private store.
+The active key sees its own private records alongside workspace files.
+Other keys only see their own private records. Generic data and OSS imports
 keep their private storage. The profile setting `data.contextRecords` overrides
 host detection only. Use `false` to disable or `true` to test in an isolated home.
 
@@ -23,12 +26,14 @@ to move. A failed item does not block the rest. Previously issued UUIDs
 continue to work for unchanged migrated files under the original authorization.
 The daemon resumes unfinished work after a restart and skips completed batches.
 
-- Only direct, visible regular files are workspace records. A missing directory
+- Scan regular files recursively, including hidden files and file links with
+  targets inside the workspace. Skip directory links and staging files.
+  A missing directory
   contributes no workspace items. The first write creates it. Text uses local `YYYY-MM-DD-HHMMSS.md`
   based on `capturedAt` or the current time. Attachments keep a sanitized name.
   Name collisions add ` (1)`, ` (2)` and so on. Only complete files are published.
 - The object ID is the first 16 lowercase hex digits of SHA-256 over the UTF-8
-  filename, as in Thread. A rename changes the ID. A replacement can keep the
+  slash-separated relative path. Top-level filenames keep their original IDs. A rename changes the ID. A replacement can keep the
   ID while changing the hash. Refresh the list if a download changes.
 - Lists use file modification time and ID in descending order. Unchanged
   migrated records retain their original time and UUID for cursor ordering. Search runs
@@ -159,7 +164,9 @@ preview. Images and files match title or filename only, including UTF-8 file
 attachments. Without a kind, only unnamed plain text is searched as a message.
 Tags and notes are excluded from keyword matching. Reset the cursor on changes.
 
-List defaults to 50, accepts 1–50, and uses existing immutable-object pagination.
+List defaults to 50 records. Requests above 50 return at most 50 per page. Pages can end earlier near 2 MiB. Continue with `nextCursor` and the same filters.
+
+Context filenames over 255 UTF-8 bytes are shortened at a character boundary with a hash suffix. Ordinary extensions are retained. The original name becomes the title when none was supplied. Private records retain the full name.
 Order is descending `(createdAt,id)`. Keep filters and limit unchanged with a
 cursor. An invalid or deleted cursor returns `YOOOCLAW_DATA_INVALID_PARAMS`;
 reload the first page instead of treating it as an empty history. The existing

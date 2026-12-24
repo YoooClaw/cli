@@ -44,7 +44,7 @@ func newDataCmd() *cobra.Command {
 		list.Flags().String(k, "", k)
 	}
 	list.Flags().StringArray("tag", nil, "Match all tags")
-	list.Flags().Int("limit", 100, "Items per page (1–500)")
+	list.Flags().Int("limit", 100, "Requested items per page. Follow nextCursor for more")
 	root.AddCommand(list)
 	for _, mode := range []string{"show", "get", "path", "cat", "rm", "usage", "gc"} {
 		use := mode
@@ -160,7 +160,7 @@ func localData(ctx *clictx.Context, readRecords bool) (*data.Store, error) {
 	}
 	s := data.New(ctx.Paths.Data, cfg.Data)
 	if readRecords {
-		s.Workspace = daemon.LocalRecordWorkspace(ctx.Paths.Profile, cfg)
+		s.Workspace = daemon.LocalRecordWorkspace(cfg)
 	}
 	return s, nil
 }

@@ -33,7 +33,7 @@ func newShareCmd() *cobra.Command {
 			}
 			f.String("category", "", "Use file for file shares or text for text shares. Omit to include both")
 			f.String("sender", "", "Match part of the sender's display name")
-			f.String("keyword", "", "Search titles, senders and text bodies, excluding file contents (up to 100 characters)")
+			f.String("keyword", "", "Search titles, senders and text bodies, excluding file contents")
 			f.String("date", "", "today, yesterday or YYYY-MM-DD")
 			f.String("from", "", "Inclusive start in YYYY-MM-DD or RFC3339 format")
 			f.String("to", "", "Exclusive end in YYYY-MM-DD or RFC3339 format")

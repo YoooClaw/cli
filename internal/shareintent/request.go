@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/YoooClaw/cli/internal/errs"
 	"github.com/YoooClaw/cli/internal/fsutil"
@@ -40,7 +41,6 @@ func NewID() string {
 }
 
 var uuid = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
-var member = regexp.MustCompile("^mem_[a-zA-Z0-9_-]{1,36}$")
 
 func (r *Request) Validate() error {
 	if !uuid.MatchString(r.RequestID) {
@@ -49,26 +49,28 @@ func (r *Request) Validate() error {
 	if r.Targets.Scope == "all" && !r.ConfirmAll {
 		return errs.New(errs.CodeConfirmationRequired, "Confirm sharing with every member before using --confirm-all")
 	}
-	bad := errs.New(errs.CodeInvalidArgument, "Choose --to-name, --to with member IDs, --scope organization, or --scope all with --confirm-all")
+	bad := errs.New(errs.CodeInvalidArgument, "Choose --to-name, --to with recipients, --scope organization, or --scope all with --confirm-all")
 	if r.ConfirmAll && r.Targets.Scope != "all" {
 		return bad
 	}
 	switch r.Targets.Scope {
 	case "members":
-		for _, id := range r.Targets.To {
-			if !member.MatchString(id) {
-				return errs.New(errs.CodeInvalidArgument, "Use member IDs from share targets")
+		for i, id := range r.Targets.To {
+			r.Targets.To[i] = strings.TrimSpace(id)
+			if r.Targets.To[i] == "" {
+				return errs.New(errs.CodeInvalidArgument, "Provide a nonempty recipient for --to")
 			}
 		}
 		slices.Sort(r.Targets.To)
 		r.Targets.To = slices.Compact(r.Targets.To)
-		if len(r.Targets.To) < 1 || len(r.Targets.To) > 100 {
+		if len(r.Targets.To) < 1 {
 			return bad
 		}
 	case "all", "organization":
-		if r.Targets.To != nil {
+		if len(r.Targets.To) > 0 {
 			return bad
 		}
+		r.Targets.To = nil
 	default:
 		return bad
 	}
