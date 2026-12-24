@@ -580,7 +580,7 @@ Agent 通过 `yc share` 查询企业分享，无需启动 daemon。`yc share ove
 
 两种分享均须由 APP 生成 `requestId`（UUID）。网络重试沿用原 ID 和原参数，主动再次分享使用新 ID。参数冲突返回 `REQUEST_CONFLICT`。`recordings.share` 必须传 `recordingId` 和 `sourceType`（`mobile_app` 或 `capture_app`），仅分享 Markdown 总结。APP 直接 POST 到 `/api/message/messageBridge/send`，`path` 填 `gateway/recordings.share` 或 `gateway/files.share`，`payload` 填业务参数 JSON 字符串。解析响应 `data.body` 并检查 `ok`。必填 `shareScope`，可选 `organization`（仅管理员审阅）、`members`（指定成员）、`all`（全组织可见）。仅 `members` 传 `shareTo`（1–100 项）。组织与个人混选按 `members` 提交。管理员可审阅所有分享。转发已收到的资产由 APP 直接调用 Pixiu。
 
-使用 `files.share` 前，在 daemon 环境中用 `YOOOCLAW_SHARE_ROOT` 指定专用产物目录，例如 `/home/admin/workspace/output`。多凭据时还需用 `YOOOCLAW_SHARE_LABEL` 绑定 Relay 客户端。此例中 APP 传 `filePath` 为 `/workspace/output/report.pdf`，每次分享生成 UUID 作为 `requestId`，网络重试沿用原 ID。RPC 返回受理结果，APP 通过 `GET /pixiu/app/v1/share-tasks/{requestId}` 查询最终状态。daemon 需要临时磁盘空间保存文件副本，分片续传与 STS 刷新仅在本次后台任务内有效。
+调用 `files.share` 时，daemon 自动在 `filePath` 前补齐 `/home/admin`，无需配置产物目录。重复斜杠、`.` 和目录内的 `..` 会自动归一化。绑定的客户端可分享该目录下其他位置的普通文件，隐藏路径、链接和 `Context` 记录除外。多凭据时仍需用 `YOOOCLAW_SHARE_LABEL` 绑定 Relay 客户端。例如分享 `/home/admin/WuyingArtifacts/report.pdf` 时，APP 传 `filePath` 为 `/WuyingArtifacts/report.pdf`，每次分享生成 UUID 作为 `requestId`，网络重试沿用原 ID。RPC 返回受理结果，APP 通过 `GET /pixiu/app/v1/share-tasks/{requestId}` 查询最终状态。daemon 需要临时磁盘空间保存文件副本，分片续传与 STS 刷新仅在本次后台任务内有效。
 
 ### 数据迁移
 

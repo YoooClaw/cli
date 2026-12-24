@@ -49,8 +49,8 @@ yc share status <requestId>
 
 | 来源 | 定位与执行 |
 |---|---|
-| 手机上传的文件 | CLI 按文件名从当前账号的上传记录中查找文件，排除文本消息，自动获取 ID 和 SHA-256，内部传给本机 daemon 的 `POST /local/share`，按当前账号重新解析 ID，校验来源、记录类型和文件版本，复用 `Store.OpenLocal` 打开文件，再交给现有文件任务。不得把 `~/Context` 整体加入产物白名单 |
-| 云电脑对话产物 | 按 APP 相同的相对路径约定复用 `gateway/files.share`，保留产物根目录、客户端绑定、文件大小等限制。未配置目录时明确提示，不改用任意绝对路径 |
+| 手机上传的文件 | CLI 按文件名从当前账号的上传记录中查找文件，排除文本消息，自动获取 ID 和 SHA-256，内部传给本机 daemon 的 `POST /local/share`，按当前账号重新解析 ID，校验来源、记录类型和文件版本，复用 `Store.OpenLocal` 打开文件，再交给现有文件任务。记录必须走当前账号的记录分享流程 |
+| 云电脑对话产物 | 按 APP 相同的相对路径约定复用 `gateway/files.share`，在 `/home/admin` 下读取普通文件，保留客户端绑定与文件大小检查，拒绝路径越界、隐藏路径、链接和 `Context` 记录 |
 | 录音总结 | 从录音索引取得 `recordingId` 和必填的 `sourceType`，复用 `gateway/recordings.share`。没有总结时提示先生成，不自动发送录音或转写 |
 | 文字、AI 回复、通知总结 | 通过标准输入传正文，可选 `--title`。复用 `POST /pixiu/agent/v1/assets`，写入 `kind=share`、`source_agent=cli`。正文上限 1 MiB，超限不截断，不附带其他对话 |
 | 已收到的文件或文字 | CLI 从列表和详情透出 `canReshare`。仅对可转发的资产使用原 `assetId`，由 Pixiu 再次校验收件权限。禁止用下载再上传绕过转发限制 |
@@ -66,7 +66,7 @@ yc share status <requestId>
 | `GET /pixiu/agent/v1/share-targets?q=张三&page=1&page_size=20` | 复用 APP 选人查询，限定本组织已激活且非本人的成员。返回组织名、成员 ID 和显示名以及分页信息。CLI 只给 Agent 必要的候选和翻页信息 |
 | `POST /pixiu/agent/v1/assets/{assetId}/reshare` | 复用 APP 转发服务，提交 `request_id`、`share_scope`，定向时传 `share_to`。首次 201、重复请求 200。复用现有授权、去重、审计和提醒规则 |
 
-不新增数据表，不改 APP 协议，不新增 OSS 配置。对话产物沿用 daemon 的 `YOOOCLAW_SHARE_ROOT` 和 `YOOOCLAW_SHARE_LABEL`。Context 文件仅允许绑定单一账号的 default profile 分享。
+不新增数据表，不改 APP 协议，不新增 OSS 配置。对话产物无需配置输出目录，多凭据时仍需用 `YOOOCLAW_SHARE_LABEL` 绑定客户端。Context 文件仅允许绑定单一账号的 default profile 分享。
 
 ## 回执和重试
 
