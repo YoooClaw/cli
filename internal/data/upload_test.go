@@ -344,3 +344,35 @@ func TestUploadTerminalReceiptCleansStagingAfterRestart(t *testing.T) {
 		t.Fatal("terminal staging not cleaned", e)
 	}
 }
+
+func TestWorkspaceUploadLongRecordName(t *testing.T) {
+	s := workspaceStore(t)
+	u := NewUploads(s)
+	raw := []byte("two chunks")
+	r := uploadRequest(raw, "long-record")
+	r.Source = RecordSource
+	r.Name = strings.Repeat("合同", 130) + ".pdf"
+
+	st, err := u.Begin(r, "owner", "identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.Chunk(st.UploadID, "owner", "identity", 0, raw[:4]); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := u.Begin(r, "owner", "identity")
+	if err != nil || resumed.UploadID != st.UploadID || resumed.Offset != 4 {
+		t.Fatal(resumed, err)
+	}
+	if _, err := u.Chunk(st.UploadID, "owner", "identity", resumed.Offset, raw[4:]); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := u.Commit(st.UploadID, "owner", "identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := s.Show(saved.ObjectID, "owner")
+	if err != nil || len(obj.Name) > 255 || !strings.HasSuffix(obj.Name, ".pdf") || obj.Title != r.Name || obj.SHA256 != r.SHA256 {
+		t.Fatal(obj, err)
+	}
+}

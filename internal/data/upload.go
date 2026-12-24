@@ -208,10 +208,8 @@ func (s *Uploads) Begin(r UploadRequest, label, identity string) (UploadStatus, 
 		return UploadStatus{}, err
 	}
 	if workspace {
+		// Keep the requested name for retries. The workspace writer shortens it on disk.
 		r.Name = originalName
-		if len(r.Name) > 255 {
-			return UploadStatus{}, Error("INVALID_PARAMS", "record name too long")
-		}
 	}
 	if r.IdempotencyKey == "" || !hashRE.MatchString(r.SHA256) || r.SizeBytes < 0 {
 		return UploadStatus{}, Error("INVALID_PARAMS", "idempotencyKey, sizeBytes and SHA-256 are required")
