@@ -163,12 +163,12 @@ func TestShareSkillUsesNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	instructions := strings.ToLower(string(body))
-	for _, term := range []string{"--file-name", "--recording-name", "reshare --title", "--to-name", "--pick", "error.choices", "--confirm-all", "--request-id"} {
+	for _, term := range []string{"--file-name", "--data-id", "--recording-name", "reshare --title", "--to-name", "--pick", "error.choices", "--confirm-all", "--request-id"} {
 		if !strings.Contains(instructions, term) {
 			t.Errorf("missing send guidance for %q", term)
 		}
 	}
-	for _, term := range []string{"sha256", "sha-256", "--data-id", "--recording-id", "--to "} {
+	for _, term := range []string{"sha256", "sha-256", "--recording-id", "--to "} {
 		if strings.Contains(instructions, term) {
 			t.Errorf("unnecessary manual parameter in send skill: %q", term)
 		}

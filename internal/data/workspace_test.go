@@ -149,11 +149,17 @@ func TestWorkspaceExternalRecords(t *testing.T) {
 	if err = r.WriteFile("other", []byte("secret"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Show(id, "owner"); err == nil {
-		t.Fatal("followed symlink")
+	if _, err = s.Show(id, "owner"); err != nil {
+		t.Fatal(err)
 	}
-	if _, err = s.Content(id, "owner", 0, 1); err == nil {
-		t.Fatal("followed symlink")
+	if c, err := s.Content(id, "owner", 0, 1); err != nil || c.ContentBase64 != "cw==" {
+		t.Fatal(err, c)
+	}
+	if err := r.Symlink("../external", "escape"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Show(workspaceID("escape"), "owner"); err == nil {
+		t.Fatal("followed external symlink")
 	}
 	other := workspaceStore(t)
 	if err = os.Symlink(s.Workspace.Dir, other.Workspace.Dir); err != nil {
@@ -187,5 +193,20 @@ func TestLocalContextSearch(t *testing.T) {
 		if err != nil || len(page.Items) != tc.want {
 			t.Errorf("%+v: %v, %d items", tc, err, len(page.Items))
 		}
+	}
+}
+
+func TestLongRecordNamesAndLargePages(t *testing.T) {
+	s := workspaceStore(t)
+	name := strings.Repeat("合同", 130) + ".pdf"
+	for i := 0; i < 2; i++ {
+		saved, err := s.Put(strings.NewReader("data"), Metadata{Name: name, Source: RecordSource}, "owner")
+		if err != nil || len(saved.Data.Name) > 255 || !strings.HasSuffix(saved.Data.Name, ".pdf") || saved.Data.Title != name {
+			t.Fatal(saved, err)
+		}
+	}
+	page, err := s.ListLocal(Filter{Source: RecordSource, Limit: 50000})
+	if err != nil || len(page.Items) != 2 || page.Items[0].ID == page.Items[1].ID {
+		t.Fatal(err, page)
 	}
 }

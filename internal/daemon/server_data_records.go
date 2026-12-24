@@ -14,8 +14,9 @@ import (
 	"github.com/YoooClaw/cli/internal/config"
 	"github.com/YoooClaw/cli/internal/creds"
 	"github.com/YoooClaw/cli/internal/data"
-	"github.com/YoooClaw/cli/internal/paths"
 )
+
+const appRecordPageSize = 50
 
 var dataRecordMethods = []string{"data.capabilities", "data.list", "data.get", "data.content", "data.resolve", "data.upload.begin", "data.upload.chunk", "data.upload.status", "data.upload.commit", "data.upload.abort"}
 
@@ -102,10 +103,8 @@ func wuyingRecordHost(root string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
 }
 
-func recordWorkspaceDir(profile string, cfg config.Config) string {
-	if profile != paths.DefaultProfile {
-		return ""
-	}
+// Enabled profiles share the desktop user's directory with Thread.
+func recordWorkspaceDir(cfg config.Config) string {
 	if enabled := cfg.Data.ContextRecords; enabled != nil {
 		if !*enabled {
 			return ""
@@ -121,34 +120,38 @@ func recordWorkspaceDir(profile string, cfg config.Config) string {
 }
 
 // LocalRecordWorkspace resolves the same owner and migration identity as the
-// App without a daemon connection. Never choose between multiple accounts.
-func LocalRecordWorkspace(profile string, cfg config.Config) *data.Workspace {
-	dir := recordWorkspaceDir(profile, cfg)
+// App without a daemon connection. Only the active key sees desktop files.
+func LocalRecordWorkspace(cfg config.Config) *data.Workspace {
+	dir := recordWorkspaceDir(cfg)
 	if dir == "" {
 		return nil
 	}
-	entries := creds.ResolveAPIKeyEntries().Entries
-	if len(entries) != 1 || entries[0].Label == "" || entries[0].Key == "" {
+	set := creds.ResolveAPIKeyEntries()
+	entry := set.DefaultEntry
+	if entry == nil || entry.Label == "" || entry.Key == "" {
 		return nil
 	}
-	entry := entries[0]
-	return &data.Workspace{Dir: dir, Label: entry.Label, Identity: dataIdentity(entry.Label, entry.Key, cfg)}
+	return &data.Workspace{Dir: dir, Label: entry.Label, Identity: dataIdentity(entry.Label, entry.Key, cfg), PrivateWrites: len(set.Entries) > 1}
 }
 
 // Context belongs to the workspace owner, not every key that can reach the
-// daemon. Leave secondary clients, profiles and generic data on their private store.
+// daemon. Leave secondary clients and generic data on their private store.
 func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
-	dir := recordWorkspaceDir(s.ctx.Paths.Profile, s.cfg)
+	dir := recordWorkspaceDir(s.cfg)
 	if dir == "" {
 		return
 	}
+	set := s.snapshotCreds()
 	if a.scope() != "" {
-		set := s.snapshotCreds()
-		if len(set.Entries) != 1 || set.Entries[0].Label != a.clientLabel || set.Entries[0].Key == "" {
+		entry := set.DefaultEntry
+		if entry == nil && len(set.Entries) == 1 {
+			entry = &set.Entries[0]
+		}
+		if entry == nil || entry.Label != a.clientLabel || entry.Key == "" {
 			return
 		}
 	}
-	store.Workspace = &data.Workspace{Dir: dir, Label: a.clientLabel, Cache: s.recordCache}
+	store.Workspace = &data.Workspace{Dir: dir, Label: a.clientLabel, Cache: s.recordCache, PrivateWrites: len(set.Entries) > 1}
 	if s.wakeRecordMigration != nil && a.scope() != "" {
 		store.Workspace.Identity = s.dataImportIdentity(a.clientLabel)
 	}
@@ -178,7 +181,7 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 		if !decodeDataBody(w, r, &body, 4096) {
 			return
 		}
-		respond(map[string]any{"protocol": "data-records/1", "methods": append(append([]string{}, dataRecordMethods...), "data.write", "data.import", "data.import.status", "data.import.retry"), "maxInlineBytes": min(store.Config.MaxInlineBytes, int64(data.ChunkBytes)), "maxChunkBytes": data.ChunkBytes, "maxUploadBytes": store.Config.MaxImportBytes, "maxImportBytes": store.Config.MaxImportBytes, "quotaBytes": store.Config.QuotaBytes, "maxPendingUploads": 32, "maxListLimit": 50, "scope": "client", "ossImportAvailable": s.dataImports != nil})
+		respond(map[string]any{"protocol": "data-records/1", "methods": append(append([]string{}, dataRecordMethods...), "data.write", "data.import", "data.import.status", "data.import.retry"), "maxInlineBytes": min(store.Config.MaxInlineBytes, int64(data.ChunkBytes)), "maxChunkBytes": data.ChunkBytes, "maxUploadBytes": store.Config.MaxImportBytes, "maxImportBytes": store.Config.MaxImportBytes, "quotaBytes": store.Config.QuotaBytes, "maxPendingUploads": 32, "maxListLimit": appRecordPageSize, "scope": "client", "ossImportAvailable": s.dataImports != nil})
 	case "data.list":
 		var b struct {
 			Source string   `json:"source"`
@@ -194,12 +197,10 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 			return
 		}
 		if b.Limit == 0 {
-			b.Limit = 50
+			b.Limit = appRecordPageSize
 		}
-		if b.Limit < 1 || b.Limit > 50 {
-			writeDataError(w, data.Error("INVALID_PARAMS", "limit must be 1..50"))
-			return
-		}
+		// Preserve the default and page oversized requests instead of rejecting them.
+		b.Limit = min(b.Limit, appRecordPageSize)
 		f := data.Filter{Source: b.Source, Type: b.Type, From: b.From, To: b.To, RecordQuery: strings.TrimSpace(b.Query), Tags: b.Tags, Cursor: b.Cursor, Limit: b.Limit, Scope: a.scope()}
 		if a.scope() != "" {
 			f.Client = a.clientLabel

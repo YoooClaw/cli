@@ -78,7 +78,7 @@ func TestShareSendAndForward(t *testing.T) {
 		{"reshare", "ast_other", "--to", "mem_c", "--to", "mem_b", "--request-id", rid},
 		{"reshare", "ast_in", "--scope", "all"},
 		{"reshare", "ast_in", "--scope", "organization", "--confirm-all"},
-		{"reshare", "ast_in", "--to", "13800000000"},
+		{"reshare", "ast_in", "--to", "  "},
 		{"send", "--data-id", "f", "--artifact", "/a", "--to", "mem_x"},
 		{"send", "--data-id", "f", "--scope", "all", "--confirm-all", "--to", "mem_b"},
 		{"send", "--data-id", "f", "--scope", "organization", "--to", "mem_b"},
@@ -95,12 +95,24 @@ func TestShareSendAndForward(t *testing.T) {
 }
 
 func TestShareTextRetryAndAccess(t *testing.T) {
+	longText, longTitle := strings.Repeat("x", 1<<20+1), strings.Repeat("字", 201)
 	calls := 0
 	shareTransport(t, func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		var b map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&b); err != nil || r.URL.Path != "/pixiu/agent/v1/assets" || b["content"] != "selected only" || b["share_scope"] != "all" || b["source_agent"] != "cli" || b["share_to"] != nil || b["title"] != nil {
-			t.Fatal(err, b)
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			t.Fatal(err)
+		}
+		if calls == 4 {
+			if b["content"] != longText || b["title"] != longTitle {
+				t.Fatal("truncated payload")
+			}
+			w.WriteHeader(400)
+			io.WriteString(w, `{"code":"content_invalid"}`)
+			return
+		}
+		if r.URL.Path != "/pixiu/agent/v1/assets" || b["content"] != "selected only" || b["share_scope"] != "all" || b["source_agent"] != "cli" || b["share_to"] != nil || b["title"] != nil {
+			t.Fatal(b)
 		}
 		if calls == 1 {
 			w.WriteHeader(502)
@@ -141,7 +153,6 @@ func TestShareTextRetryAndAccess(t *testing.T) {
 		t.Fatal("invalid retry record", err)
 	}
 	send(false, "different", "--request-id", rid)
-	send(false, strings.Repeat("x", 1<<20+1))
 	send(false, " ")
 	if got := send(true, "selected only", "--request-id", rid); got["assetId"] != "ast_text" {
 		t.Fatal(got)
@@ -149,7 +160,8 @@ func TestShareTextRetryAndAccess(t *testing.T) {
 	if got := send(false, "selected only")["error"].(map[string]any); got["code"] != "YOOOCLAW_SHARE_MEMBER_SHARING_OFF" {
 		t.Fatal(got)
 	}
-	if calls != 3 {
+	send(false, longText, "--title", longTitle)
+	if calls != 4 {
 		t.Fatal(calls)
 	}
 }
@@ -183,5 +195,24 @@ func TestShareLocalStatusAndSummary(t *testing.T) {
 		if got["requestId"] != task || got["status"] != "completed" || strings.Contains(fmt.Sprint(got), "secret") {
 			t.Fatal(got)
 		}
+	}
+}
+
+func TestSharePassesRecipientValuesToService(t *testing.T) {
+	calls := 0
+	shareTransport(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			To []string `json:"share_to"`
+			ID string   `json:"request_id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || fmt.Sprint(body.To) != "[13800000000 external_42]" {
+			t.Fatal(body, err)
+		}
+		calls++
+		fmt.Fprintf(w, `{"id":"ast_out","request_id":%q,"added_count":2,"created_at":"2026-12-21T12:00:00Z"}`, body.ID)
+	})
+	runShare(t, true, "reshare", "ast_in", "--to", " external_42 ", "--to", "13800000000", "--to", "external_42")
+	if calls != 1 {
+		t.Fatal(calls)
 	}
 }

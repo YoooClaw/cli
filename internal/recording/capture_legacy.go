@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/YoooClaw/cli/internal/capturerecording"
-	"github.com/YoooClaw/cli/internal/fsutil"
 )
 
 // ReadSourceSnapshot overlays unmigrated Capture history without writing on reads.
@@ -100,7 +99,7 @@ func (s *Storage) LookupSourceByID(ctx context.Context, id string) (Entry, bool,
 // AdoptCaptureHistory persists only the selected entry when export needs task
 // storage. The audio and historical text stay in place; an existing row wins.
 func (s *Storage) AdoptCaptureHistory(entry Entry) (Entry, error) {
-	if !s.capture || !entry.LegacyCapture || !fsutil.IsSafeName(entry.ID) {
+	if !s.capture || !entry.LegacyCapture || !ValidID(entry.ID) {
 		return Entry{}, errors.New("invalid capture history entry")
 	}
 	s.mu.Lock()

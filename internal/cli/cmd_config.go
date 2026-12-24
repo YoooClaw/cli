@@ -281,9 +281,18 @@ func configSet(ctx *clictx.Context, _ *cobra.Command, args []string) (any, error
 	if key == "version" {
 		return nil, errs.New(errs.CodeInvalidArgument, "The version field is read-only")
 	}
-	m, err := config.LoadMergedMap(ctx.Paths)
+	load := config.LoadMergedMap
+	if key == "data.artifactPrefix" {
+		// Only change the directory. Writing merged defaults would also change
+		// the live Hermes profile's Relay and storage settings.
+		load = config.LoadRaw
+	}
+	m, err := load(ctx.Paths)
 	if err != nil {
 		return nil, err
+	}
+	if m == nil {
+		m = make(map[string]any)
 	}
 	coerced, err := config.CoerceValue(key, value)
 	if err != nil {

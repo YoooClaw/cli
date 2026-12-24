@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/YoooClaw/cli/internal/errs"
@@ -206,6 +207,32 @@ func TestShareNeverReturnsPartialOrUnscopedRows(t *testing.T) {
 	}
 }
 
+func TestShareDownloadIdleTimeoutResetsOnProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		expired := make(chan struct{})
+		timer := time.AfterFunc(downloadIdleTimeout, func() { close(expired) })
+		defer timer.Stop()
+		r := idleReader{strings.NewReader("ab"), timer}
+		for range 2 {
+			time.Sleep(4*time.Minute + 59*time.Second)
+			synctest.Wait()
+			select {
+			case <-expired:
+				t.Fatal("transfer cancelled despite progress")
+			default:
+			}
+			if n, err := r.Read(make([]byte, 1)); err != nil || n != 1 {
+				t.Fatal(n, err)
+			}
+		}
+		last := time.Now()
+		<-expired
+		if elapsed := time.Since(last); elapsed != 5*time.Minute {
+			t.Fatalf("idle timeout after %v", elapsed)
+		}
+	})
+}
+
 func TestShareFileDownload(t *testing.T) {
 	var signed, downloaded atomic.Int32
 	c := shareServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -238,9 +265,8 @@ func TestShareFileDownload(t *testing.T) {
 	transport := c.client.http.Transport
 	c.client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/doc" {
-			deadline, ok := r.Context().Deadline()
-			if left := time.Until(deadline); !ok || left < 59*time.Minute || left > time.Hour {
-				t.Errorf("expected a one-hour download timeout, got %v", left)
+			if _, ok := r.Context().Deadline(); ok || r.Context().Done() == nil {
+				t.Error("download should use cancellable idle timeout, not a fixed deadline")
 			}
 		}
 		return transport.RoundTrip(r)
@@ -301,5 +327,16 @@ func TestCountFileSharesKeepsCategoryOnEveryPage(t *testing.T) {
 	n, err := c.CountShares(t.Context(), ShareFilter{Scope: "received", Category: "file"})
 	if err != nil || n != 2 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestLargeShareDetail(t *testing.T) {
+	text := strings.Repeat("x", (8<<20)+1)
+	c := shareServer(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, strings.Replace(sentText, `"content":"private body"`, `"content":"`+text+`"`, 1))
+	})
+	d, err := c.GetShare(t.Context(), "ast_1", false, false)
+	if err != nil || d.Content != text {
+		t.Fatal(err, len(d.Content))
 	}
 }

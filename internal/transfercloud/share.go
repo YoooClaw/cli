@@ -36,7 +36,7 @@ type Targets struct {
 }
 
 type ShareRequest struct {
-	ExpectedSHA256 string `json:"-"` // Optional digest of the selected Context record.
+	ExpectedSHA256 string `json:"-"` // Optional digest of the selected record.
 	Targets
 	RequestID string `json:"request_id"`
 	Name      string `json:"name"`
@@ -88,7 +88,7 @@ const uploadFailed = ShareError("UPLOAD_FAILED")
 var errIncomplete = errors.New("object incomplete")
 var errShareRefreshStopped = errors.New("Pixiu upload credentials cannot be renewed")
 var errShareFinalized = errors.New("share already finalized by Pixiu")
-var uploadID = regexp.MustCompile("^ast_[A-Za-z0-9_-]{1,36}$")
+var uploadID = regexp.MustCompile("^ast_[A-Za-z0-9_-]+$")
 
 func (c *ShareClient) post(ctx context.Context, path string, body, out any) error {
 	if c.client.apiKey == "" {
@@ -113,7 +113,7 @@ func (c *ShareClient) post(ctx context.Context, path string, body, out any) erro
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case 200, 201, 202:
-		if out != nil && json.NewDecoder(io.LimitReader(res.Body, 1<<17)).Decode(out) != nil {
+		if out != nil && !decodeShareResponse(res.Body, out) {
 			return unknown
 		}
 		return nil
@@ -146,7 +146,7 @@ func (c *ShareClient) post(ctx context.Context, path string, body, out any) erro
 		return ShareError("REQUEST_CONFLICT")
 	case 503:
 		return ShareError("SERVICE_UNAVAILABLE")
-	case 400:
+	case 400, http.StatusRequestEntityTooLarge:
 		return rejected
 	default:
 		return unknown

@@ -94,7 +94,7 @@ func (s *Store) recordSnapshot(includePrivate bool) (*os.Root, []Object, map[str
 	var old index
 	var err error
 	legacy := s.Workspace.Identity != "" && (s.Workspace.Cache == nil || !s.Workspace.Cache.migrated.Load())
-	if includePrivate || legacy {
+	if includePrivate || legacy || s.Workspace.PrivateWrites {
 		old, err = s.read()
 		if err != nil {
 			return nil, nil, nil, err
@@ -117,7 +117,7 @@ func (s *Store) recordSnapshot(includePrivate bool) (*os.Root, []Object, map[str
 		return nil, nil, nil, err
 	}
 	st := old.Migration
-	if !includePrivate && (!legacy || st != nil && (!st.matches(s.Workspace) || st.Status == "completed")) {
+	if !includePrivate && !s.Workspace.PrivateWrites && (!legacy || st != nil && (!st.matches(s.Workspace) || st.Status == "completed")) {
 		return r, items, aliases, nil
 	}
 	skip := map[string]bool{}

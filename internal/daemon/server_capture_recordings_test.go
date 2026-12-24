@@ -14,6 +14,7 @@ import (
 
 	"github.com/YoooClaw/cli/internal/capturerecording"
 	"github.com/YoooClaw/cli/internal/recording"
+	"github.com/YoooClaw/cli/internal/transfercloud"
 )
 
 func withCaptureRecordings(t *testing.T, srv *server) string {
@@ -432,16 +433,13 @@ func TestRecordingListKeywordOnlyMatchesVisibleNames(t *testing.T) {
 		{`{"keyword":"capture"}`, 0, ""},
 		{`{"keyword":"mobile"}`, 0, ""},
 		{`{"sourceType":"all","keyword":"  "}`, 2, ""},
-		{fmt.Sprintf(`{"keyword":%q}`, strings.Repeat("字", 100)), 0, ""},
+		{fmt.Sprintf(`{"keyword":%q}`, strings.Repeat("字", 101)), 0, ""},
 	} {
 		data := gatewayData(t, list(tc.body))
 		items := data["recordings"].([]any)
 		if data["total"] != float64(tc.count) || len(items) != tc.count || (tc.count == 1 && items[0].(map[string]any)["recordingId"] != tc.id) {
 			t.Errorf("%s: %+v", tc.body, data)
 		}
-	}
-	if got := list(fmt.Sprintf(`{"keyword":%q}`, strings.Repeat("字", 101))); got["error"].(map[string]any)["code"] != "INVALID_PARAMS" {
-		t.Fatal(got)
 	}
 }
 
@@ -513,5 +511,27 @@ func TestCorruptCaptureIndexDegradesOnlyCaptureSource(t *testing.T) {
 	recordings, _ := mobile["recordings"].([]any)
 	if mobile["total"] != float64(1) || len(recordings) != 1 {
 		t.Fatalf("mobile source must keep working: %v", mobile)
+	}
+}
+
+func TestLongRecordingIDRoundTrip(t *testing.T) {
+	srv, ts := newTestServer(t, "")
+	st := withRecordings(t, srv)
+	for _, id := range []string{strings.Repeat("录", 300), strings.Repeat("a", 200)} {
+		body := fmt.Sprintf(`{"recordingId":%q,"recording":{"name":%q},"transcript":{"text":"hello"},"summary":{"markdown":"body"}}`, id, strings.Repeat("🎤", 60))
+		result := gatewayData(t, asClient(t, "POST", ts.URL+"/gateway/recordings.result.write", "phone-a", body))
+		if result["recordingId"] != id {
+			t.Fatal(result)
+		}
+		row, ok, err := st.LookupSourceByID(t.Context(), id)
+		if !ok || err != nil || row.ID != id || row.SummaryFile == "" || row.TranscriptDataFile == "" || row.TranscriptFile == "" {
+			t.Fatal(row, err)
+		}
+		w := httptest.NewRecorder()
+		c := new(mockShare)
+		srv.shareRecording(t.Context(), w, authResult{clientLabel: "phone-a", authKind: "relay-api-key"}, shareParams{RecordingID: id, SourceType: recording.SourceMobileApp}, c, transfercloud.Targets{Scope: "organization"})
+		if !strings.Contains(c.summary, "body") {
+			t.Fatal(w.Body.String())
+		}
 	}
 }

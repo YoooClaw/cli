@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -53,7 +55,7 @@ func (s *server) handleLocalShare(w http.ResponseWriter, r *http.Request, auth a
 		return
 	}
 	var in LocalShare
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
 	d.DisallowUnknownFields()
 	if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF || !in.ValidSource() || in.Validate() != nil {
 		gatewayErr(w, "INVALID_PARAMS", "Choose one source and a valid share audience")
@@ -74,20 +76,13 @@ func (s *server) handleLocalShare(w http.ResponseWriter, r *http.Request, auth a
 	case in.RecordingID != "":
 		s.shareRecording(ctx, w, authResult{clientLabel: entry.Label, authKind: "local"}, p, client, in.Targets)
 	case in.Artifact != "":
-		if !artifactAllowed(entry.Label, len(set.Entries)) {
-			gatewayErr(w, "FILE_ACCESS_DENIED", "Check YOOOCLAW_SHARE_LABEL for this client")
-			return
-		}
-		s.acceptArtifact(ctx, w, client, p, in.Targets, "/home/admin")
+		s.acceptArtifact(ctx, w, client, p, in.Targets, s.artifactPrefix())
 	default:
-		dir := recordWorkspaceDir(s.ctx.Paths.Profile, s.cfg)
-		if len(set.Entries) != 1 || dir == "" {
-			gatewayErr(w, "FILE_ACCESS_DENIED", "Context requires one bound account on the default profile")
-			return
-		}
 		store := s.dataStore()
-		store.Workspace = &data.Workspace{Dir: dir, Label: entry.Label, Identity: in.Owner, Cache: s.recordCache}
-		s.shareDataFile(ctx, w, client, store, in)
+		if dir := recordWorkspaceDir(s.cfg); dir != "" {
+			store.Workspace = &data.Workspace{Dir: dir, Label: entry.Label, Identity: in.Owner, Cache: s.recordCache, PrivateWrites: len(set.Entries) > 1}
+		}
+		s.shareDataFile(ctx, w, client, store, entry.Label, in)
 	}
 }
 
@@ -104,19 +99,15 @@ func (s *server) bindLocalShare(w http.ResponseWriter, r *shareintent.Request, k
 	return true
 }
 
-func (s *server) shareDataFile(ctx context.Context, w http.ResponseWriter, c shareCloud, store *data.Store, in LocalShare) {
-	o, err := store.Show(in.DataID, store.Workspace.Label)
-	if err != nil || o.Source != data.RecordSource || o.ClientLabel != store.Workspace.Label {
+func (s *server) shareDataFile(ctx context.Context, w http.ResponseWriter, c shareCloud, store *data.Store, label string, in LocalShare) {
+	o, err := store.Show(in.DataID, label)
+	if err != nil || o.Source != data.RecordSource || o.ClientLabel != label {
 		gatewayErr(w, "NOT_FOUND", "Choose an available file from the current account's upload history")
 		return
 	}
-	var meta struct {
-		Kind string `json:"kind"`
-	}
-	if (len(o.Meta) > 0 && json.Unmarshal(o.Meta, &meta) != nil) || meta.Kind == "text" ||
-		o.SizeBytes < 1 || o.SizeBytes > 1<<30 || len(o.SHA256) != 64 || o.Name == "" ||
-		filepath.Base(o.Name) != o.Name || strings.TrimSpace(o.Name) != o.Name || utf8.RuneCountInString(o.Name) > 255 {
-		gatewayErr(w, "CONTENT_INVALID", "Choose a file up to 1 GiB. Share a text message using --text-stdin")
+	text := o.IsTextRecord()
+	if len(o.SHA256) != 64 || (!text && (o.Name == "" || filepath.Base(o.Name) != o.Name)) {
+		gatewayErr(w, "CONTENT_INVALID", "Invalid record metadata")
 		return
 	}
 	if in.SHA256 != "" && o.SHA256 != in.SHA256 {
@@ -126,6 +117,30 @@ func (s *server) shareDataFile(ctx context.Context, w http.ResponseWriter, c sha
 	f, err := store.OpenLocal(o)
 	if err != nil {
 		gatewayErr(w, "FILE_ACCESS_DENIED", "The selected file changed or is unavailable")
+		return
+	}
+	if text {
+		defer f.Close()
+		raw, err := io.ReadAll(io.LimitReader(f, o.SizeBytes+1))
+		hash := sha256.Sum256(raw)
+		if err != nil || int64(len(raw)) != o.SizeBytes || hex.EncodeToString(hash[:]) != o.SHA256 {
+			gatewayErr(w, "RECORD_CONFLICT", "The selected text changed. Select it again")
+			return
+		}
+		if !utf8.Valid(raw) || strings.TrimSpace(string(raw)) == "" {
+			gatewayErr(w, "CONTENT_INVALID", "Choose a nonempty UTF-8 text record")
+			return
+		}
+		title := strings.TrimSpace(o.Title)
+		if !s.bindLocalShare(w, &in.Request, "record-text", in.DataID, title, o.SHA256) {
+			return
+		}
+		receipt, err := c.ShareSummary(ctx, in.RequestID, title, string(raw), in.Targets)
+		if err != nil {
+			shareGatewayError(w, err)
+			return
+		}
+		gatewayOK(w, map[string]string{"requestId": receipt.RequestID, "assetId": receipt.ID, "category": "text", "status": "completed", "createdAt": receipt.Created})
 		return
 	}
 	if !s.bindLocalShare(w, &in.Request, "data", in.DataID, o.Name, o.SHA256) {

@@ -39,7 +39,7 @@ func parseShareInput(cmd *cobra.Command, args []string) (shareInput, error) {
 	if f.Changed("to") {
 		in.Targets.To, _ = f.GetStringArray("to")
 		if len(in.Targets.To) == 0 {
-			return in, errs.New(errs.CodeInvalidArgument, "Provide a member ID for --to")
+			return in, errs.New(errs.CodeInvalidArgument, "Provide a recipient for --to")
 		}
 	}
 	in.recipients, _ = f.GetStringArray("to-name")
@@ -47,8 +47,8 @@ func parseShareInput(cmd *cobra.Command, args []string) (shareInput, error) {
 		in.Targets.Scope = "members"
 	}
 	if f.Changed("to-name") {
-		if in.Targets.Scope != "members" || in.ConfirmAll || len(in.recipients) == 0 || len(in.recipients) > 100 {
-			return in, errs.New(errs.CodeInvalidArgument, "Use --to-name for up to 100 colleagues with members scope")
+		if in.Targets.Scope != "members" || in.ConfirmAll || len(in.recipients) == 0 {
+			return in, errs.New(errs.CodeInvalidArgument, "Use --to-name for colleagues with members scope")
 		}
 		for i, name := range in.recipients {
 			in.recipients[i] = strings.TrimSpace(name)
@@ -158,9 +158,6 @@ func (in *shareInput) resolve(ctx *clictx.Context, cmd *cobra.Command, c *transf
 		case "recording":
 			in.RecordingID, in.SourceType = m.ID, m.Source
 		case "share":
-			if m.Restricted {
-				return errs.New("YOOOCLAW_SHARE_RESHARE_UNAVAILABLE", "This received item cannot be forwarded")
-			}
 			in.AssetID = m.ID
 		}
 	}
@@ -178,7 +175,7 @@ func (in shareInput) sourceMatches(call context.Context, ctx *clictx.Context, c 
 		if err != nil {
 			return nil, err
 		}
-		files, err := store.RecordFilesByName(in.query)
+		files, err := store.RecordFilesByName(in.query, label)
 		if err != nil {
 			return nil, err
 		}
@@ -215,7 +212,8 @@ func (in shareInput) sourceMatches(call context.Context, ctx *clictx.Context, c 
 	case "share":
 		filter := transfercloud.ShareFilter{Scope: "received", Keyword: in.query}
 		if len([]rune(in.query)) > 100 {
-			filter.Keyword = string([]rune(in.query)[:100])
+			// The search endpoint cannot represent this title. Match across inbox pages.
+			filter.Keyword = ""
 		}
 		list, err := c.ListShares(call, filter)
 		if err != nil {

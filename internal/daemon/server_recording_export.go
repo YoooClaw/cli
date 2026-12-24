@@ -199,7 +199,7 @@ func (s *server) handleRecordingExportStart(w http.ResponseWriter, r *http.Reque
 		gatewayErr(w, "INVALID_PARAMS", "requestId is invalid")
 		return
 	}
-	if !fsutil.IsSafeName(recordingID) {
+	if !recording.ValidID(recordingID) {
 		gatewayErr(w, "INVALID_PARAMS", "recordingId contains invalid characters")
 		return
 	}
@@ -301,7 +301,7 @@ func (s *server) handleRecordingExportStatus(w http.ResponseWriter, r *http.Requ
 		gatewayErr(w, "INVALID_PARAMS", "exportId is invalid")
 		return
 	}
-	if !fsutil.IsSafeName(recordingID) || !fsutil.IsSafeName(exportID) {
+	if !recording.ValidID(recordingID) || !fsutil.IsSafeName(exportID) {
 		gatewayErr(w, "INVALID_PARAMS", "recordingId or exportId contains invalid characters")
 		return
 	}

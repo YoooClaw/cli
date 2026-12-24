@@ -21,10 +21,10 @@ var safeShareExt = regexp.MustCompile(`^\.[a-zA-Z0-9]{1,12}$`)
 // DownloadShare never uses the original filename as a destination, and keeps
 // the credentials for Pixiu off the signed request. Renew an expired link once.
 func (c *ShareClient) DownloadShare(ctx context.Context, id string, admin bool, dest string) (string, error) {
-	// The timeout includes reading up to 1 GiB. Keep the longer deadline
-	// local to signed OSS requests, including a renewed link.
+	// Long downloads may keep going while data arrives. Still cancel a stalled
+	// connection and respect the caller's cancellation.
 	downloadClient := *c.client.http
-	downloadClient.Timeout = time.Hour
+	downloadClient.Timeout = 0
 	for attempt := 0; attempt < 2; attempt++ {
 		a, err := c.asset(ctx, id, admin)
 		if err != nil {
@@ -34,17 +34,21 @@ func (c *ShareClient) DownloadShare(ctx context.Context, id string, admin bool, 
 		if f == nil {
 			return "", errs.New(errs.CodeInvalidArgument, "Use share get to read this text share")
 		}
-		if f.Size < 1 || f.Size > 1<<30 {
+		if f.Size < 0 {
 			return "", badShareResponse()
 		}
 		if _, err = validateOSSURL(f.URL); err != nil {
 			return "", badShareResponse()
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.URL, nil)
+		downloadCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, f.URL, nil)
 		if err != nil {
 			return "", badShareResponse()
 		}
 		req.Header.Set("Accept-Encoding", "identity")
+		timer := time.AfterFunc(downloadIdleTimeout, cancel)
+		defer timer.Stop()
 		res, err := downloadClient.Do(req)
 		if err != nil {
 			return "", errs.New(errs.CodeNetworkError, "Download failed. Try again later")
@@ -60,9 +64,24 @@ func (c *ShareClient) DownloadShare(ctx context.Context, id string, admin bool, 
 		if res.ContentLength >= 0 && res.ContentLength != f.Size {
 			return "", badShareResponse()
 		}
-		return saveShare(res.Body, dest, f.Name, f.Size, f.SHA256)
+		return saveShare(idleReader{res.Body, timer}, dest, f.Name, f.Size, f.SHA256)
 	}
 	return "", badShareResponse()
+}
+
+const downloadIdleTimeout = 5 * time.Minute
+
+type idleReader struct {
+	io.Reader
+	timer *time.Timer
+}
+
+func (r idleReader) Read(buf []byte) (int, error) {
+	n, err := r.Reader.Read(buf)
+	if n > 0 {
+		r.timer.Reset(downloadIdleTimeout)
+	}
+	return n, err
 }
 
 func saveShare(src io.Reader, dest, name string, size int64, digest string) (string, error) {

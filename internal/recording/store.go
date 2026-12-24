@@ -3,6 +3,8 @@
 package recording
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -16,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/YoooClaw/cli/internal/diagnostics"
 	"github.com/YoooClaw/cli/internal/fsutil"
@@ -1226,13 +1229,27 @@ func (s *Storage) replaceEntryLocked(idx int, entry Entry) error {
 	return nil
 }
 
+// ValidID checks the logical ID. Only its filename representation needs a byte budget.
+func ValidID(id string) bool {
+	return id != "" && id != "." && id != ".." && utf8.ValidString(id) && !strings.ContainsAny(id, `/\:`) && !strings.ContainsFunc(id, unicode.IsControl)
+}
+
+// Keep the full ID in the index. Reserve a namespace for stems of long IDs.
+func recordingStem(id string) string {
+	if len(id) <= 200 && !strings.HasPrefix(id, "~yc-id-") {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return "~yc-id-" + hex.EncodeToString(sum[:])
+}
+
 // AudioFilename 生成音频文件名。
 func AudioFilename(recordingID, ossURL string) string {
-	return recordingID + extractAudioExt(ossURL)
+	return recordingStem(recordingID) + extractAudioExt(ossURL)
 }
 
 // TranscriptDataFilename 生成转写 JSON 文件名。
-func TranscriptDataFilename(recordingID string) string { return recordingID + ".json" }
+func TranscriptDataFilename(recordingID string) string { return recordingStem(recordingID) + ".json" }
 
 // TranscriptFilename 生成转写 Markdown 文件名。
 func TranscriptFilename(recordingID, title, createdAt string) string {
@@ -1255,10 +1272,21 @@ func artifactFilename(recordingID, title, createdAt string) string {
 	if parsed, ok := parseRecordingTime(createdAt); ok {
 		parts = append(parts, parsed.In(time.Local).Format("2006010215"))
 	}
-	if safe := sanitizeFilename(title); safe != "" {
+	stem := recordingStem(recordingID)
+	safe := sanitizeFilename(title)
+	// Leave space for the separators, timestamp, stem and .md extension.
+	budget := 255 - len(stem) - len(".md") - 1
+	if len(parts) > 0 {
+		budget -= len(parts[0]) + 1
+	}
+	for len(safe) > budget {
+		_, n := utf8.DecodeLastRuneInString(safe)
+		safe = safe[:len(safe)-n]
+	}
+	if safe != "" {
 		parts = append(parts, safe)
 	}
-	parts = append(parts, recordingID)
+	parts = append(parts, stem)
 	return strings.Join(parts, "_") + ".md"
 }
 
@@ -1293,8 +1321,7 @@ func validExt(ext string) bool {
 var badFilenameChars = strings.NewReplacer("/", "", "\\", "", ":", "", "*", "", "?", "", `"`, "", "<", "", ">", "", "|", "")
 
 // sanitizeFilename 剥掉文件名非法字符和控制字符，并按码点（而非字节）截断，
-// 避免把多字节字符切成半个。60 码点即使全是 CJK 也约 180 字节，加上时间戳、ID
-// 和分隔符仍在 255 字节的文件名上限内。
+// 实际字节预算由 artifactFilename 按 ID 和时间戳长度计算。
 func sanitizeFilename(s string) string {
 	out := strings.TrimSpace(badFilenameChars.Replace(s))
 	runes := make([]rune, 0, len(out))

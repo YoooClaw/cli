@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/YoooClaw/cli/internal/config"
+	"github.com/YoooClaw/cli/internal/creds"
 	"github.com/YoooClaw/cli/internal/daemon"
+	"github.com/YoooClaw/cli/internal/data"
 	"github.com/YoooClaw/cli/internal/paths"
 )
 
@@ -92,7 +94,7 @@ func TestShareFileByName(t *testing.T) {
 	if len(sent) != 1 || sent[0].DataID == "" || sent[0].SHA256 != expected || fmt.Sprint(sent[0].Targets.To) != "[mem_abcdef mem_li]" || strings.Contains(fmt.Sprint(out), expected) {
 		t.Fatal(sent, out)
 	}
-	for _, name := range []string{"报价单", "2026-01-02-030405.md", "../报价单.pdf"} {
+	for _, name := range []string{"报价单", "../报价单.pdf"} {
 		runShare(t, false, "send", "--file-name", name, "--scope", "organization")
 	}
 	runShare(t, false, append(args, "--to-name", "张")...)
@@ -117,6 +119,7 @@ func TestShareFileByName(t *testing.T) {
 	if len(sent) != 2 {
 		t.Fatal(sent)
 	}
+	runShare(t, true, "send", "--file-name", "2026-01-02-030405.md", "--scope", "organization")
 }
 
 func TestShareRecordingByName(t *testing.T) {
@@ -162,7 +165,7 @@ func TestShareRecordingByName(t *testing.T) {
 }
 
 func TestShareForwardByTitle(t *testing.T) {
-	writes := 0
+	writes, denied := 0, 0
 	shareTransport(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/pixiu/agent/v1/assets":
@@ -177,6 +180,9 @@ func TestShareForwardByTitle(t *testing.T) {
 			}
 		case "/pixiu/agent/v1/share-targets":
 			io.WriteString(w, `{"org_name":"Org","members":[{"id":"mem_a","name":"销售（张三）"},{"id":"mem_b","name":"运营（张三）"}],"page":1,"has_more":false}`)
+		case "/pixiu/agent/v1/assets/ast_old/reshare":
+			denied++
+			w.WriteHeader(http.StatusForbidden)
 		case "/pixiu/agent/v1/assets/ast_new/reshare":
 			var body map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -225,8 +231,8 @@ func TestShareForwardByTitle(t *testing.T) {
 	complete := append(partial, "--pick", member)
 	result := runShare(t, true, complete...)
 	runShare(t, true, append(complete, "--request-id", result["requestId"].(string))...)
-	if writes != 4 {
-		t.Fatal(writes)
+	if writes != 4 || denied != 1 {
+		t.Fatal(writes, denied)
 	}
 }
 
@@ -246,4 +252,57 @@ func TestShareNameConflicts(t *testing.T) {
 	} {
 		runShare(t, false, args...)
 	}
+}
+
+func TestSharePrivateFileByName(t *testing.T) {
+	var sent daemon.LocalShare
+	shareTransport(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/local/share" || json.NewDecoder(r.Body).Decode(&sent) != nil {
+			t.Fatal("expected local file request")
+		}
+		fmt.Fprintf(w, `{"ok":true,"data":{"requestId":%q,"status":"completed"}}`, sent.RequestID)
+	})
+	p := paths.For("default")
+	cfg := config.Default(p.Credentials)
+	off := false
+	cfg.Data.ContextRecords = &off
+	if err := config.Save(p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	st := data.New(p.Data, cfg.Data)
+	meta := data.Metadata{Name: "original.pdf", Source: data.RecordSource}
+	if _, err := st.Put(strings.NewReader("other"), meta, "other"); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := st.Put(strings.NewReader("mine"), meta, creds.ResolveAPIKey().Label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runShare(t, true, "send", "--file-name", meta.Name, "--scope", "organization")
+	if sent.DataID != mine.Data.ID || sent.SHA256 != mine.Data.SHA256 {
+		t.Fatal("wrong upload")
+	}
+}
+
+func TestReshareLongTitleDoesNotPickPrefix(t *testing.T) {
+	prefix := strings.Repeat("字", 100)
+	title := prefix + "乙"
+	shareTransport(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/pixiu/agent/v1/assets":
+			if r.URL.Query().Has("keyword") {
+				t.Fatal("partial title", r.URL)
+			}
+			fmt.Fprintf(w, `{"scope":"received","assets":[{"id":"ast_a","title":%q,"kind":"share","category":"text","share_scope":"members"},{"id":"ast_b","title":%q,"kind":"share","category":"text","share_scope":"members"}],"has_more":false}`, prefix+"甲", title)
+		case "/pixiu/agent/v1/assets/ast_b/reshare":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(w, `{"request_id":%q,"id":"ast_out","created_at":"2026-12-21T12:00:00Z","added_count":0}`, body["request_id"])
+		default:
+			t.Fatal(r.URL)
+		}
+	})
+	runShare(t, true, "reshare", "--title", title, "--scope", "organization")
 }

@@ -177,7 +177,7 @@ func TestDataRecordsHistoryPaginationScopeAndEnvelope(t *testing.T) {
 	if found["object"].(map[string]any)["id"] != ids[0] {
 		t.Fatal(found)
 	}
-	for _, body := range []any{map[string]any{"client": "b"}, map[string]any{"limit": 51}, map[string]any{"limit": -1}, map[string]any{"method": "DELETE", "body": "{}"}, nil} {
+	for _, body := range []any{map[string]any{"client": "b"}, map[string]any{"limit": -1}, map[string]any{"method": "DELETE", "body": "{}"}, nil} {
 		if w := recordCall(t, s, "a", "data.list", body, false); w.Code != 400 {
 			t.Fatal("invalid body", body, w.Code, w.Body.String())
 		}

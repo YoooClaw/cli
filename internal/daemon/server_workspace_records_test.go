@@ -14,6 +14,7 @@ import (
 
 	"github.com/YoooClaw/cli/internal/creds"
 	"github.com/YoooClaw/cli/internal/data"
+	"github.com/YoooClaw/cli/internal/paths"
 )
 
 func newWorkspaceServer(t *testing.T) (*server, string) {
@@ -100,7 +101,11 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 		t.Fatal(web)
 	}
 	page := call("data.list", map[string]string{"source": data.RecordSource})
-	if len(page["items"].([]any)) != 3 {
+	want := 4
+	if runtime.GOOS != "windows" {
+		want++
+	}
+	if len(page["items"].([]any)) != want {
 		t.Fatal("unexpected files visible")
 	}
 	if w := recordCall(t, s, "other", "data.get", map[string]any{"id": id}, false); w.Code != 404 {
@@ -242,7 +247,59 @@ func TestWorkspaceGatewayBoundaries(t *testing.T) {
 		t.Fatal(entries)
 	}
 	s.credentialSet.Entries = append(s.credentialSet.Entries, creds.ApiKeyEntry{Label: "b", Key: "key-b"})
-	if w := recordCall(t, s, "a", "data.content", map[string]any{"id": item["id"]}, false); w.Code != 404 {
-		t.Fatal("ambiguous workspace owner")
+	s.credentialSet.DefaultEntry = &s.credentialSet.Entries[0]
+	if w := recordCall(t, s, "a", "data.content", map[string]any{"id": item["id"]}, false); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	for _, active := range []int{0, 1} {
+		s.credentialSet.DefaultEntry = &s.credentialSet.Entries[active]
+		if w := recordCall(t, s, "b", "data.content", map[string]any{"id": item["id"]}, false); w.Code != 404 {
+			t.Fatal("cross-account access", w.Body.String())
+		}
+	}
+}
+
+func TestWorkspaceAcrossProfiles(t *testing.T) {
+	s, dir := newWorkspaceServer(t)
+	root := t.TempDir()
+	s.ctx.Paths = paths.ForRoot(root, "test")
+	item := recordData(t, recordCall(t, s, "a", "data.write", map[string]any{"source": data.RecordSource, "name": "shared.pdf", "contentBase64": "YQ=="}, false))
+	path := filepath.Join(dir, "shared.pdf")
+	if b, err := os.ReadFile(path); err != nil || string(b) != "a" {
+		t.Fatal(err, string(b))
+	}
+	for _, profile := range []string{"prod", "default"} {
+		s.ctx.Paths = paths.ForRoot(root, profile)
+		got := recordData(t, recordCall(t, s, "a", "data.content", map[string]any{"id": item["id"]}, false))
+		if got["contentBase64"] != "YQ==" {
+			t.Fatal(profile, got)
+		}
+	}
+}
+
+func TestWorkspaceAppRecordPageLimit(t *testing.T) {
+	s, dir := newWorkspaceServer(t)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 51 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.txt", i)), []byte("ok"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(method string, body any) map[string]any {
+		return recordData(t, recordCall(t, s, "a", method, body, true))
+	}
+	if got := call("data.capabilities", map[string]any{})["maxListLimit"]; fmt.Sprint(got) != "50" {
+		t.Fatal(got)
+	}
+	params := map[string]any{"source": data.RecordSource, "limit": 501}
+	first := call("data.list", params)
+	if len(first["items"].([]any)) != 50 || first["nextCursor"] == "" {
+		t.Fatal("expected 50 and a cursor")
+	}
+	params["cursor"] = first["nextCursor"]
+	if len(call("data.list", params)["items"].([]any)) != 1 {
+		t.Fatal("missing final record")
 	}
 }
