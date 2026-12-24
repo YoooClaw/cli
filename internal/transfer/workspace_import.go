@@ -94,7 +94,7 @@ func targetStateWithReceipts(home, rel string, receipts map[string]fileReceipt) 
 			if current != filepath.Join(home, filepath.FromSlash(rel)) {
 				return "blocked-parent", nil
 			}
-			if !st.Mode().IsRegular() || linkCount(st) > 1 {
+			if !st.Mode().IsRegular() || fsutil.LinkCount(st) > 1 {
 				return "", fail("UNSAFE_TARGET_PATH")
 			}
 			if receipt, ok := receipts[rel]; ok && st.Size() == receipt.Size && st.ModTime().UnixNano() == receipt.Modified {
