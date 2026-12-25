@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/YoooClaw/cli/internal/fsutil"
 	"github.com/YoooClaw/cli/internal/version"
 )
 
@@ -243,7 +244,7 @@ func safeStorageID(v string) error {
 	switch {
 	case v == "", v == ".", v == "..",
 		strings.ContainsAny(v, `/\<>:"|?*`),
-		len(v) > 200,
+
 		v != strings.TrimSpace(v),
 		strings.HasSuffix(v, "."),
 		windowsReservedRE.MatchString(v):
@@ -268,7 +269,7 @@ func validateData(typ string, d map[string]any) error {
 		return fail("INVALID_RECORD_DATA")
 	}
 	id := identity(typ, d)
-	if id == "" || utf16Len(id) > 512 {
+	if id == "" || typ != TypeRecordings && utf16Len(id) > 512 {
 		return fail("INVALID_RECORD_ID")
 	}
 	str := func(m map[string]any, k string) (string, bool) {
@@ -296,6 +297,9 @@ func validateData(typ string, d map[string]any) error {
 		}
 		if _, ok := parseTime(created); !ok {
 			return fail("INVALID_METADATA")
+		}
+		if typ == TypeImages && len(id) > 200 {
+			return fail("INVALID_RECORD_ID")
 		}
 		if err := safeStorageID(id); err != nil {
 			return err
@@ -388,7 +392,7 @@ func safeFile(root, name string) (string, error) {
 			return "", fail("UNSAFE_PATH")
 		}
 		mode := info.Mode()
-		if mode&os.ModeSymlink != 0 || (!mode.IsRegular() && !mode.IsDir()) || (mode.IsRegular() && linkCount(info) > 1) {
+		if mode&os.ModeSymlink != 0 || (!mode.IsRegular() && !mode.IsDir()) || (mode.IsRegular() && fsutil.LinkCount(info) > 1) {
 			return "", fail("UNSAFE_PATH")
 		}
 	}

@@ -21,7 +21,7 @@ CLI 与 Pixiu 实现说明。先升级 Pixiu，再更新 CLI、daemon 和内置 
 
 ## 如何选人和确定可见范围
 
-- `members` 指定 1–100 名同事，管理员也可审阅。组织与个人混选按此处理。按成员 ID 去重，不猜测账号，不从历史分享名单推断当前成员身份。
+- `members` 指定一名或多名同事，管理员也可审阅。组织与个人混选按此处理。按成员 ID 去重，不猜测账号，不从历史分享名单推断当前成员身份。
 - `organization` 仅管理员审阅。说“全公司、全员、所有人”才走 `all`。说“团队、项目组”时先澄清，不自动扩大成全员。
 - `all` 首次分享和转发都需在对话中二次确认。确认只对上一轮展示的同一组织、内容和范围有效。改了任一项重新确认。命令行标志只能防误调用，不能证明用户已确认。若产品要求强制校验真人确认，需要宿主提供可信的授权交互。
 - 按显示名搜索，检查所有相关页，不能取第一页的第一条。多个候选展示可区分的姓名或成员 ID 尾号。仍无法区分时停止，改用 APP 选人。多人中存在未匹配或失效成员，整单不发，不静默跳过。
@@ -42,18 +42,19 @@ yc share reshare --title '培训指南' --sender '王五' --to-name '张三'
 yc share status <requestId>
 ```
 
-- 文件名包含扩展名，按原名精确匹配。录音在手机和桌面索引中匹配标题或原名。转发只匹配收件标题，指定 `--sender` 时同时校验分享人。无标题内容仍可用收件记录的 `assetId` 转发。
+- 文件名包含扩展名，按原名精确匹配。录音在手机和桌面索引中匹配标题或原名。转发只匹配收件标题，指定 `--sender` 时同时校验分享人。无标题内容仍可用收件记录的 `assetId` 转发。标题超过 100 个字符时，逐页读取收件列表，按完整标题匹配。
+- `--to` 接收非空的成员 ID、手机号等标识，去除首尾空白和重复项后交由 Pixiu 判断本次发送或转发是否支持。
 - `--to-name` 可重复，隐含 `members`。CLI 查完所有相关页，核对姓名或完整显示名。`--scope organization` 和 `--scope all` 均不带名单，后者额外要求 `--confirm-all`。脚本仍可用 `--to`、`--data-id`、`--recording-id` 配合 `--source-type` 及原有转发 ID。
 - 唯一匹配才直接提交。无匹配返回 `YOOOCLAW_SHARE_NO_MATCH`。重名返回 `YOOOCLAW_SHARE_AMBIGUOUS`，在 `error.choices` 里按 `kind` 和 `query` 区分各组。用户选定后，在原命令上为每组追加一个 `--pick` 和对应的 8 位编号，保留前导零。账号、候选集合或上传文件摘要变化时，旧编号失效。此时先重新核对，禁止去掉编号直接重发。
 - 查询命令的 `--scope` 表示查询视角，不能用它推导发送范围。
 
 | 来源 | 定位与执行 |
 |---|---|
-| 手机上传的文件 | CLI 按文件名从当前账号的上传记录中查找文件，排除文本消息，自动获取 ID 和 SHA-256，内部传给本机 daemon 的 `POST /local/share`，按当前账号重新解析 ID，校验来源、记录类型和文件版本，复用 `Store.OpenLocal` 打开文件，再交给现有文件任务。不得把 `~/Context` 整体加入产物白名单 |
-| 云电脑对话产物 | 按 APP 相同的相对路径约定复用 `gateway/files.share`，保留产物根目录、客户端绑定、文件大小等限制。未配置目录时明确提示，不改用任意绝对路径 |
+| 上传记录 | CLI 用记录 ID 或完整文件名定位当前账号的记录，支持私有库和 Context。重名时请用户选择。daemon 的 `POST /local/share` 重新检查记录归属和内容版本，用 `Store.OpenLocal` 打开原件。文本记录直接发送正文，附件走文件任务 |
+| 云电脑对话产物 | 按 APP 相同的相对路径约定复用 `gateway/files.share`，本机命令优先用 `data.artifactPrefix`，默认使用 daemon 所属系统用户的主目录。APP 可在 `files.share` 的 `payload` 里用可选的 `artifactPrefix` 传入绝对目录，仅覆盖当次请求。可传已包含前缀的路径。支持隐藏目录、隐藏文件、`Context` 下的普通文件、硬链接及指向前缀内普通文件的符号链接。显式把前缀设为根目录时，分享范围包含该卷下进程可读的私有文件 |
 | 录音总结 | 从录音索引取得 `recordingId` 和必填的 `sourceType`，复用 `gateway/recordings.share`。没有总结时提示先生成，不自动发送录音或转写 |
-| 文字、AI 回复、通知总结 | 通过标准输入传正文，可选 `--title`。复用 `POST /pixiu/agent/v1/assets`，写入 `kind=share`、`source_agent=cli`。正文上限 1 MiB，超限不截断，不附带其他对话 |
-| 已收到的文件或文字 | CLI 从列表和详情透出 `canReshare`。仅对可转发的资产使用原 `assetId`，由 Pixiu 再次校验收件权限。禁止用下载再上传绕过转发限制 |
+| 文字、AI 回复、通知总结 | 通过标准输入传正文，可选 `--title`。复用 `POST /pixiu/agent/v1/assets`，写入 `kind=share`、`source_agent=cli`。正文和标题完整提交给 Pixiu 校验，不附带其他对话 |
+| 已收到的文件或文字 | CLI 从列表和详情透出 `canReshare`。已选定的 `assetId` 直接提交给 Pixiu。按标题查找时先确定唯一的原资产，转发权限由 Pixiu 在提交时判断。禁止用下载再上传绕过转发限制 |
 
 文件上传交给常驻 daemon，命令退出不打断任务。[server_share.go](../../internal/daemon/server_share.go) 接管打开的文件，复用现有任务、去重、OSS 分片续传和凭据刷新。保留 APP 现有接口，避免新增的本机文件入口通过中转暴露。文件变化后重新选取，不凭同名继续发送。
 
@@ -66,7 +67,7 @@ yc share status <requestId>
 | `GET /pixiu/agent/v1/share-targets?q=张三&page=1&page_size=20` | 复用 APP 选人查询，限定本组织已激活且非本人的成员。返回组织名、成员 ID 和显示名以及分页信息。CLI 只给 Agent 必要的候选和翻页信息 |
 | `POST /pixiu/agent/v1/assets/{assetId}/reshare` | 复用 APP 转发服务，提交 `request_id`、`share_scope`，定向时传 `share_to`。首次 201、重复请求 200。复用现有授权、去重、审计和提醒规则 |
 
-不新增数据表，不改 APP 协议，不新增 OSS 配置。对话产物沿用 daemon 的 `YOOOCLAW_SHARE_ROOT` 和 `YOOOCLAW_SHARE_LABEL`。Context 文件仅允许绑定单一账号的 default profile 分享。
+不新增数据表，不改 APP 协议，不新增 OSS 配置。APP 分享产物时沿用发起请求的 Relay 连接对应的 API Key，无需在请求体传账号。本机直接执行 `yc share send` 使用当前激活的 Key。所有启用工作区的 profile 与 Thread 共用 `~/Context`。多 Key 时只有激活的 Key 能读共享目录，新增记录按账号写入私有库。
 
 ## 回执和重试
 

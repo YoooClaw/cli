@@ -2,6 +2,7 @@ package shareintent
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/YoooClaw/cli/internal/transfercloud"
@@ -36,7 +37,7 @@ func TestBindShareRetry(t *testing.T) {
 	}
 }
 
-func TestShareAudienceLimit(t *testing.T) {
+func TestShareAudienceDeduplication(t *testing.T) {
 	r := Request{RequestID: NewID(), Targets: transfercloud.Targets{Scope: "members"}}
 	for i := 0; i < 100; i++ {
 		r.Targets.To = append(r.Targets.To, fmt.Sprintf("mem_%d", i))
@@ -45,8 +46,8 @@ func TestShareAudienceLimit(t *testing.T) {
 	if err := r.Validate(); err != nil || len(r.Targets.To) != 100 {
 		t.Fatal(err)
 	}
-	r.Targets.To = append(r.Targets.To, "mem_101")
-	if r.Validate() == nil {
-		t.Fatal("over 100 recipients")
+	r.Targets.To = append(r.Targets.To, "mem_"+strings.Repeat("a", 70))
+	if err := r.Validate(); err != nil || len(r.Targets.To) != 101 {
+		t.Fatal("Pixiu should decide the recipient limit", err)
 	}
 }

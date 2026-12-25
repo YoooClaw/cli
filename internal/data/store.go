@@ -87,6 +87,7 @@ type Object struct {
 	BlobPath      string          `json:"blobPath"`
 	// Only populated by a workspace read, never persisted or accepted from input.
 	recordInfo os.FileInfo
+	recordPath string // workspace-relative target used for I/O only
 }
 type index struct {
 	Migration *migrationState   `json:"contextMigrationV1,omitempty"`
@@ -196,7 +197,7 @@ func validate(m *Metadata) error {
 		return r
 	}, m.Name)
 	m.Name = strings.ReplaceAll(m.Name, "..", "")
-	if len(m.Name) > 255 || len(m.Title) > 512 || len(m.Note) > 4096 || len(m.Source) > 128 || len(m.MIME) > 255 || len(m.IdempotencyKey) > 256 {
+	if (m.Source != RecordSource && (len(m.Name) > 255 || len(m.Title) > 512)) || len(m.Note) > 4096 || len(m.Source) > 128 || len(m.MIME) > 255 || len(m.IdempotencyKey) > 256 {
 		return Error("INVALID_PARAMS", "metadata field exceeds limit")
 	}
 	tags := []string{}
@@ -720,7 +721,7 @@ type Page struct {
 // ListLocal includes the desktop workspace in the owner's unfiltered list.
 // Gateway clients continue to opt in with the explicit record source.
 func (s *Store) ListLocal(f Filter) (Page, error) {
-	if s.workspaceSource(f.Source) {
+	if s.Workspace != nil && f.Source == RecordSource {
 		f.RecordQuery, f.Query = strings.TrimSpace(f.Query), ""
 	}
 	return s.list(f, s.Workspace != nil && f.Source == "" && f.Scope == "")
@@ -735,8 +736,8 @@ func (s *Store) list(f Filter, includePrivate bool) (Page, error) {
 	if f.Limit == 0 {
 		f.Limit = 100
 	}
-	if f.Limit < 1 || f.Limit > 500 {
-		return p, Error("INVALID_PARAMS", "limit must be 1..500")
+	if f.Limit < 1 {
+		return p, Error("INVALID_PARAMS", "limit must be positive")
 	}
 	var from, to time.Time
 	var e error
@@ -760,7 +761,7 @@ func (s *Store) list(f Filter, includePrivate bool) (Page, error) {
 	var x index
 	var root *os.Root
 	var aliases map[string]string
-	workspace := includePrivate || s.workspaceSource(f.Source)
+	workspace := includePrivate || (s.Workspace != nil && f.Source == RecordSource)
 	stable := workspace && s.Workspace.Identity != ""
 	logicalID := func(id string) string {
 		if old := aliases[id]; old != "" {
@@ -818,6 +819,7 @@ func (s *Store) list(f Filter, includePrivate bool) (Page, error) {
 		}
 	}
 	passed := after == "" || !boundary.IsZero()
+	pageBytes := 0
 	for _, o := range x.Objects {
 		if !boundary.IsZero() && (o.CreatedAt.After(boundary) || o.CreatedAt.Equal(boundary) && logicalID(o.ID) >= after) {
 			continue
@@ -849,7 +851,7 @@ func (s *Store) list(f Filter, includePrivate bool) (Page, error) {
 				text += "\n" + *o.Preview
 			}
 			if !strings.Contains(strings.ToLower(text), strings.ToLower(f.Query)) {
-				if root == nil || o.BlobPath != "" || !recordName.MatchString(o.Name) || !previewContains(root, o.Name, f.Query) {
+				if root == nil || o.BlobPath != "" || !recordName.MatchString(o.Name) || !previewContains(root, o.workspacePath(), f.Query) {
 					continue
 				}
 			}
@@ -883,7 +885,7 @@ func (s *Store) list(f Filter, includePrivate bool) (Page, error) {
 			passed = true
 			continue
 		}
-		if len(p.Items) == f.Limit {
+		if len(p.Items) == f.Limit || pageBytes >= 2<<20 {
 			last := p.Items[len(p.Items)-1]
 			cursor := last.ID
 			if stable {
@@ -897,6 +899,13 @@ func (s *Store) list(f Filter, includePrivate bool) (Page, error) {
 				continue
 			}
 		}
+		// A large requested limit should return a resumable page, even for
+		// records with large previews. Never allocate from the requested count.
+		encoded, err := json.Marshal(o)
+		if err != nil {
+			return p, err
+		}
+		pageBytes += len(encoded)
 		p.Items = append(p.Items, o)
 	}
 	if !passed {

@@ -5,13 +5,12 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/YoooClaw/cli/internal/capturerecording"
 	"github.com/YoooClaw/cli/internal/clientlabel"
 	"github.com/YoooClaw/cli/internal/config"
 	"github.com/YoooClaw/cli/internal/diagnostics"
-	"github.com/YoooClaw/cli/internal/fsutil"
+
 	"github.com/YoooClaw/cli/internal/recording"
 	"github.com/YoooClaw/cli/internal/relay"
 )
@@ -100,7 +99,7 @@ func (s *server) recordingReadSources(w http.ResponseWriter, source string) ([]r
 // prepareRecordingMutation resolves history under the same visibility rules as
 // reads, then registers only the selected record for existing storage mutations.
 func prepareRecordingMutation(w http.ResponseWriter, r *http.Request, auth authResult, store *recording.Storage, id string, allowMissing bool) (recording.Entry, bool) {
-	if !fsutil.IsSafeName(id) {
+	if !recording.ValidID(id) {
 		gatewayErr(w, "INVALID_PARAMS", "recordingId contains invalid characters")
 		return recording.Entry{}, false
 	}
@@ -158,9 +157,9 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 			gatewayErr(w, "INVALID_PARAMS", "recordingId is required")
 			return
 		}
-		// recordingID 直接拼进 transcript/summary/audio 的落盘文件名，
+		// 短 recordingID 会用作 transcript/summary/audio 的文件名，
 		// 必须在入口挡掉 ../ 之类的穿越。
-		if !fsutil.IsSafeName(recordingID) || strings.ContainsFunc(body.RecordingID, unicode.IsControl) {
+		if !recording.ValidID(recordingID) || strings.ContainsFunc(body.RecordingID, unicode.IsControl) {
 			reason = "recordingId_unsafe"
 			gatewayErr(w, "INVALID_PARAMS", "recordingId contains invalid characters such as path separators")
 			return
@@ -268,7 +267,7 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 			gatewayErr(w, "INVALID_PARAMS", "recordingId is required")
 			return
 		}
-		if !fsutil.IsSafeName(recordingID) || strings.ContainsFunc(body.RecordingID, unicode.IsControl) {
+		if !recording.ValidID(recordingID) || strings.ContainsFunc(body.RecordingID, unicode.IsControl) {
 			gatewayErr(w, "INVALID_PARAMS", "recordingId contains invalid characters such as path separators")
 			return
 		}
@@ -348,10 +347,6 @@ func (s *server) handleRecordingGateway(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		keyword := strings.ToLower(strings.TrimSpace(body.Keyword))
-		if utf8.RuneCountInString(keyword) > 100 {
-			gatewayErr(w, "INVALID_PARAMS", "keyword cannot exceed 100 characters")
-			return
-		}
 		status := strings.TrimSpace(body.Status)
 		if status != "" && !recording.IsRecordingStatus(status) {
 			gatewayErr(w, "INVALID_PARAMS", "invalid recording status: "+status)

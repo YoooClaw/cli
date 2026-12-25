@@ -23,8 +23,8 @@ type ShareCandidates struct {
 
 func (c *ShareClient) ShareTargets(ctx context.Context, query string, page int) (ShareCandidates, error) {
 	query = strings.TrimSpace(query)
-	if page < 1 || !utf8.ValidString(query) || utf8.RuneCountInString(query) > 100 {
-		return ShareCandidates{}, errs.New(errs.CodeInvalidArgument, "Use a positive page and a name of at most 100 characters")
+	if page < 1 || !utf8.ValidString(query) {
+		return ShareCandidates{}, errs.New(errs.CodeInvalidArgument, "Use a positive page and a valid UTF-8 name")
 	}
 	q := url.Values{"q": {query}, "page": {strconv.Itoa(page)}, "page_size": {"20"}}
 	var r struct {

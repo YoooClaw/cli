@@ -201,12 +201,13 @@ type ImageSection struct {
 
 // DataSection limits opaque user objects. A nil retention keeps them indefinitely.
 type DataSection struct {
-	ContextRecords *bool `json:"contextRecords,omitempty"`
-	MaxImportBytes int64 `json:"maxImportBytes"`
-	MaxObjectBytes int64 `json:"maxObjectBytes"`
-	MaxInlineBytes int64 `json:"maxInlineBytes"`
-	QuotaBytes     int64 `json:"quotaBytes"`
-	RetentionDays  *int  `json:"retentionDays"`
+	ArtifactPrefix string `json:"artifactPrefix,omitempty"`
+	ContextRecords *bool  `json:"contextRecords,omitempty"`
+	MaxImportBytes int64  `json:"maxImportBytes"`
+	MaxObjectBytes int64  `json:"maxObjectBytes"`
+	MaxInlineBytes int64  `json:"maxInlineBytes"`
+	QuotaBytes     int64  `json:"quotaBytes"`
+	RetentionDays  *int   `json:"retentionDays"`
 }
 
 // Config 是 per-profile config.json 的完整结构。

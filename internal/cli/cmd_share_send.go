@@ -24,15 +24,15 @@ func addShareWrites(root *cobra.Command) {
 	targets.Flags().Int("page", 1, "Page number (20 members per page)")
 	send := &cobra.Command{Use: "send", Short: "Share one upload, artifact, recording summary or text. Administrators can review every share", Args: cobra.NoArgs, RunE: run(shareWrite)}
 	f := send.Flags()
-	f.String("file-name", "", "Exact uploaded file name in Context, including extension")
+	f.String("file-name", "", "Exact uploaded record name, including extension")
 	f.String("data-id", "", "File ID from data list --source harness-records")
 	f.String("sha256", "", "Verify the selected upload against the SHA-256 from data list")
 	_ = f.MarkHidden("sha256") // Compatibility for scripts pinning a data ID.
-	f.String("artifact", "", "Path under the configured artifact directory, starting with / and omitting /home/admin")
+	f.String("artifact", "", "Artifact path under data.artifactPrefix (default: current user home directory)")
 	f.String("recording-name", "", "Exact recording title or name (searches phone and desktop)")
 	f.String("recording-id", "", "Recording ID for an existing summary")
 	f.String("source-type", "", "Recording source: mobile_app or capture_app")
-	f.Bool("text-stdin", false, "Read the exact UTF-8 text to share from stdin (up to 1 MiB)")
+	f.Bool("text-stdin", false, "Read the exact UTF-8 text to share from stdin")
 	f.String("title", "", "Optional title for stdin text")
 	reshare := &cobra.Command{Use: "reshare [assetId]", Short: "Forward an enterprise share you received without downloading it", Args: cobra.MaximumNArgs(1), RunE: run(shareWrite)}
 	reshare.Flags().String("title", "", "Exact title of a received share, instead of an asset ID")
@@ -40,7 +40,7 @@ func addShareWrites(root *cobra.Command) {
 	for _, c := range []*cobra.Command{send, reshare} {
 		c.Flags().StringArray("to-name", nil, "Colleague name or full display name (repeat per recipient)")
 		c.Flags().StringArray("pick", nil, "Short code from a previous ambiguous match (repeat per choice)")
-		c.Flags().StringArray("to", nil, "Member ID from share targets (repeat per recipient)")
+		c.Flags().StringArray("to", nil, "Recipient ID or phone number (repeat per recipient, subject to service rules)")
 		c.Flags().String("scope", "", "Audience: members (implied by --to-name or --to), organization (administrators), all (everyone)")
 		c.Flags().Bool("confirm-all", false, "Confirm that the user approved this content for all members")
 		c.Flags().String("request-id", "", "Retry an unchanged share using its original request UUID")
@@ -106,9 +106,9 @@ func submitShare(ctx *clictx.Context, cmd *cobra.Command, c *transfercloud.Share
 	}
 	if flagBool(cmd, "text-stdin") {
 		title := strings.TrimSpace(flagStr(cmd, "title"))
-		body, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), (1<<20)+1))
-		if err != nil || len(body) > 1<<20 || !utf8.Valid(body) || strings.TrimSpace(string(body)) == "" || !utf8.ValidString(title) || utf8.RuneCountInString(title) > 200 {
-			return out, errs.New(errs.CodeInvalidArgument, "Provide nonempty UTF-8 text up to 1 MiB and a title of at most 200 characters")
+		body, err := io.ReadAll(cmd.InOrStdin())
+		if err != nil || !utf8.Valid(body) || strings.TrimSpace(string(body)) == "" || !utf8.ValidString(title) {
+			return out, errs.New(errs.CodeInvalidArgument, "Provide nonempty UTF-8 text and a valid UTF-8 title")
 		}
 		if err := r.Bind(ctx.Paths.State, "text", title, string(body)); err != nil {
 			return out, err
@@ -176,7 +176,7 @@ func localShareReceipt(status int, body any, in daemon.LocalShare) (shareReceipt
 	if status != 200 || envelope["ok"] != true || data["requestId"] != in.RequestID {
 		return out, unknown
 	}
-	if in.RecordingID != "" {
+	if in.RecordingID != "" || (in.DataID != "" && data["category"] == "text") {
 		id, _ := data["assetId"].(string)
 		if !strings.HasPrefix(id, "ast_") {
 			return out, unknown

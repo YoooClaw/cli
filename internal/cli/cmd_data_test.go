@@ -187,8 +187,11 @@ func TestOfflineContextReads(t *testing.T) {
 	if _, code := execCLI(t, "data", "get", id, "--out", outFile); code == 0 {
 		t.Fatal("overwrote existing file")
 	}
-	if daemon.LocalRecordWorkspace("other", cfg) != nil {
-		t.Fatal("non-default profile inherited Context")
+	if err := config.Save(paths.For("test"), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := execCLI(t, "--profile", "test", "data", "show", id); code != 0 || !strings.Contains(out, "上传.txt") {
+		t.Fatal("test profile cannot see Thread file", out)
 	}
 	enabled = false
 	if err := config.Save(p, cfg); err != nil {
@@ -202,10 +205,11 @@ func TestOfflineContextReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	setKeys(`{"apiKeys":[{"label":"a","key":"one"},{"label":"b","key":"two"}]}`)
-	if len(list()) != 1 || list()[0].(map[string]any)["id"] != private.Data.ID {
-		t.Fatal("ambiguous owner")
+	saved := list("--source", "cli")
+	if len(list()) != 2 || len(saved) != 1 || saved[0].(map[string]any)["id"] != private.Data.ID {
+		t.Fatal("expected private and desktop files")
 	}
-	if _, code := execCLI(t, "data", "show", id); code == 0 {
-		t.Fatal("ambiguous owner read Context")
+	if out, code := execCLI(t, "data", "show", id); code != 0 || !strings.Contains(out, "上传.txt") {
+		t.Fatal(out)
 	}
 }

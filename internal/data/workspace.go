@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"mime"
 	"os"
 	"path/filepath"
@@ -28,10 +29,11 @@ var (
 // this directory. Generic objects, uploads in progress and receipts stay private.
 type Workspace struct {
 	// Nonempty only for a bound desktop with automatic legacy migration.
-	Identity string
-	Dir      string
-	Label    string
-	Cache    *RecordCache
+	Identity      string
+	Dir           string
+	Label         string
+	Cache         *RecordCache
+	PrivateWrites bool // Multi-key uploads stay in the sender’s private store.
 }
 
 type RecordCache struct {
@@ -50,7 +52,7 @@ type fileDigest struct {
 }
 
 func (s *Store) workspaceSource(source string) bool {
-	return s.Workspace != nil && source == RecordSource
+	return s.Workspace != nil && !s.Workspace.PrivateWrites && source == RecordSource
 }
 
 func workspaceID(name string) string {
@@ -89,7 +91,7 @@ func safeRecord(name string) bool {
 }
 
 func openRecord(r *os.Root, name string) (*os.File, os.FileInfo, error) {
-	if !safeRecord(name) {
+	if !filepath.IsLocal(name) || !fs.ValidPath(filepath.ToSlash(name)) {
 		return nil, nil, os.ErrNotExist
 	}
 	before, err := r.Lstat(name)
@@ -189,17 +191,75 @@ func (w *Workspace) describe(name string, info os.FileInfo, original Object) Obj
 	return o
 }
 
-func (w *Workspace) lookup(r *os.Root, id string) (string, error) {
-	names, err := workspaceNames(r)
-	if err != nil {
-		return "", err
+func (o Object) workspacePath() string {
+	if o.recordPath != "" {
+		return o.recordPath
 	}
-	for _, name := range names {
-		if safeRecord(name) && workspaceID(name) == id {
-			return name, nil
+	return o.Name
+}
+
+// Use the slash-separated relative path for stable IDs. Only the basename
+// goes on the wire. Follow file links inside Context, never directory links.
+func (w *Workspace) walk(r *os.Root, x recordIndex, wanted string, visit func(string, string, os.FileInfo)) error {
+	base, err := filepath.EvalSymlinks(w.Dir)
+	if err != nil {
+		return err
+	}
+	foreign := map[fileIdentity]bool{}
+	for _, o := range x.Files {
+		if o.ClientLabel != w.Label && safeRecord(o.Name) {
+			if info, e := r.Lstat(o.Name); e == nil {
+				foreign[migrationFileID(info)] = true
+			}
 		}
 	}
-	return "", os.ErrNotExist
+	delete(foreign, fileIdentity{})
+	return fs.WalkDir(r.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if rel == "." {
+				return err
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !utf8.ValidString(rel) || strings.HasPrefix(d.Name(), ".yc-upload-") || strings.HasPrefix(d.Name(), ".yc-migrate-") {
+			return nil
+		}
+		id := workspaceID(rel)
+		if wanted != "" && wanted != id {
+			return nil
+		}
+		name := filepath.FromSlash(rel)
+		if d.Type()&os.ModeSymlink != 0 {
+			target, e := filepath.EvalSymlinks(filepath.Join(base, name))
+			if e != nil {
+				return nil
+			}
+			name, e = filepath.Rel(base, target)
+			if e != nil || !filepath.IsLocal(name) {
+				return nil
+			}
+		}
+		if strings.HasPrefix(filepath.Base(name), ".yc-upload-") || strings.HasPrefix(filepath.Base(name), ".yc-migrate-") {
+			return nil
+		}
+		for _, key := range []string{id, workspaceID(filepath.ToSlash(name))} {
+			if owner := x.Files[key].ClientLabel; owner != "" && owner != w.Label {
+				return nil
+			}
+		}
+		info, e := r.Lstat(name)
+		if e != nil || !info.Mode().IsRegular() || foreign[migrationFileID(info)] {
+			return nil
+		}
+		visit(rel, name, info)
+		if wanted != "" {
+			return fs.SkipAll
+		}
+		return nil
+	})
 }
 
 func workspaceNames(r *os.Root) ([]string, error) {
@@ -212,27 +272,18 @@ func workspaceNames(r *os.Root) ([]string, error) {
 }
 
 func (s *Store) records(r *os.Root, x recordIndex, aliases map[string]string) ([]Object, error) {
-	names, err := workspaceNames(r)
-	if err != nil {
-		return nil, err
-	}
 	var items []Object
-	for _, name := range names {
-		if !safeRecord(name) {
-			continue
-		}
-		info, err := r.Lstat(name)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		id := workspaceID(name)
+	err := s.Workspace.walk(r, x, "", func(rel, name string, info os.FileInfo) {
+		id := workspaceID(rel)
 		original := x.original(s.Workspace, id, info, aliases)
 		if original.ID == "" {
 			delete(aliases, id)
 		}
-		items = append(items, s.Workspace.describe(name, info, original))
-	}
-	return items, nil
+		o := s.Workspace.describe(filepath.Base(rel), info, original)
+		o.ID, o.recordPath = id, name
+		items = append(items, o)
+	})
+	return items, err
 }
 
 // For metadata searches only sample the same prefix used by digest. Hash
@@ -249,7 +300,7 @@ func previewContains(root *os.Root, name, query string) bool {
 
 // File metadata is cheap to sort and filter. Only hash the selected page.
 func (w *Workspace) hydrate(r *os.Root, o *Object, force bool) error {
-	f, info, err := openRecord(r, o.Name)
+	f, info, err := openRecord(r, o.workspacePath())
 	if err != nil {
 		return err
 	}
@@ -274,8 +325,14 @@ func (s *Store) workspaceRead(id string, offset int64, limit int, alias *legacyR
 		return o, nil, missing
 	}
 	defer r.Close()
-	name, err := w.lookup(r, id)
+	x, err := s.workspaceIndex()
 	if err != nil {
+		return o, nil, err
+	}
+	var name, display string
+	var selected os.FileInfo
+	err = w.walk(r, x, id, func(rel, target string, i os.FileInfo) { name, display, selected = target, filepath.Base(rel), i })
+	if err != nil || name == "" {
 		return o, nil, missing
 	}
 	f, info, err := openRecord(r, name)
@@ -283,6 +340,9 @@ func (s *Store) workspaceRead(id string, offset int64, limit int, alias *legacyR
 		return o, nil, missing
 	}
 	defer f.Close()
+	if !unchanged(selected, info) {
+		return o, nil, missing
+	}
 	if alias != nil && (migrationFileID(info) != alias.Target || !info.ModTime().Equal(alias.CreatedAt)) {
 		return o, nil, missing
 	}
@@ -297,15 +357,12 @@ func (s *Store) workspaceRead(id string, offset int64, limit int, alias *legacyR
 		return o, nil, missing
 	}
 	if limit == 0 {
-		x, err := s.workspaceIndex()
-		if err != nil {
-			return o, nil, err
-		}
 		original := x.original(w, id, info, x.aliases())
 		if original.SHA256 != d.sha {
 			original = Object{}
 		}
-		o = w.describe(name, info, original)
+		o = w.describe(display, info, original)
+		o.ID, o.recordPath = id, name
 		o.recordInfo = info
 	} else {
 		o.ID, o.SizeBytes = id, info.Size()
@@ -339,7 +396,7 @@ func (s *Store) OpenLocal(o Object) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
-	f, info, err := openRecord(root, o.Name)
+	f, info, err := openRecord(root, o.workspacePath())
 	if err != nil {
 		return nil, err
 	}
@@ -352,11 +409,19 @@ func (s *Store) OpenLocal(o Object) (*os.File, error) {
 
 // RecordFilesByName uses the same migration-aware snapshot as ListLocal.
 // Match before hashing so a share never has to search other files' contents.
-func (s *Store) RecordFilesByName(name string) ([]Object, error) {
-	if s.Workspace == nil {
-		return nil, Error("FILE_ACCESS_DENIED", "Context requires one bound account on the default profile")
+func (s *Store) RecordFilesByName(name, label string) ([]Object, error) {
+	var root *os.Root
+	var items []Object
+	var err error
+	if s.Workspace != nil && s.Workspace.Label == label {
+		root, items, _, err = s.recordSnapshot(true)
+	} else {
+		x, e := s.read()
+		if e != nil {
+			return nil, e
+		}
+		items = x.Objects
 	}
-	root, items, _, err := s.recordSnapshot(false)
 	if err != nil {
 		return nil, err
 	}
@@ -365,11 +430,7 @@ func (s *Store) RecordFilesByName(name string) ([]Object, error) {
 	}
 	var matches []Object
 	for _, o := range items {
-		if o.Name != name || o.Source != RecordSource || o.ClientLabel != s.Workspace.Label {
-			continue
-		}
-		var meta struct{ Kind string }
-		if len(o.Meta) > 0 && json.Unmarshal(o.Meta, &meta) != nil || meta.Kind == "text" {
+		if o.Name != name || o.Source != RecordSource || o.ClientLabel != label {
 			continue
 		}
 		if o.BlobPath == "" {

@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/YoooClaw/cli/internal/errs"
 )
@@ -62,6 +61,15 @@ type ShareList struct {
 	More  bool        `json:"more,omitempty"`
 }
 
+// Bound untrusted JSON independently of the sizes of individual assets.
+const maxShareResponseBytes = 64 << 20
+
+func decodeShareResponse(body io.Reader, out any) bool {
+	r := &io.LimitedReader{R: body, N: maxShareResponseBytes + 1}
+	dec := json.NewDecoder(r)
+	return dec.Decode(out) == nil && dec.Decode(new(any)) == io.EOF && r.N > 0
+}
+
 func badShareResponse() error {
 	return errs.New("YOOOCLAW_SHARE_INVALID_RESPONSE", "The share service returned an incomplete response. Check the service version")
 }
@@ -84,9 +92,7 @@ func (c *ShareClient) read(ctx context.Context, path string, out any) error {
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case 200:
-		// Up to 1 MiB of UTF-8 text may expand when JSON-escaped.
-		dec := json.NewDecoder(io.LimitReader(res.Body, 8<<20))
-		if dec.Decode(out) != nil || dec.Decode(new(any)) != io.EOF {
+		if !decodeShareResponse(res.Body, out) {
 			return badShareResponse()
 		}
 		return nil
@@ -136,9 +142,6 @@ func (c *ShareClient) walkShares(ctx context.Context, f ShareFilter, visit func(
 	}
 	q := url.Values{"scope": {f.Scope}, "limit": {"100"}}
 	if keyword := strings.TrimSpace(f.Keyword); keyword != "" {
-		if utf8.RuneCountInString(keyword) > 100 {
-			return errs.New(errs.CodeInvalidArgument, "--keyword cannot exceed 100 characters")
-		}
 		q.Set("keyword", keyword)
 	}
 	if f.Category != "" {
