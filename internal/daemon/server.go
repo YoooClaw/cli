@@ -274,8 +274,6 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 		logger.Info(fmt.Sprintf("[recording-recovery] recovered %d missing audio jobs", count))
 	}
 
-	stopMigration := srv.startRecordMigration()
-	defer stopMigration()
 	if err := srv.startDataImports(); err != nil {
 		return err
 	}
@@ -296,7 +294,6 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	srv.shutdown = func(reason string) {
 		srv.shutdownOnce.Do(func() {
-			stopMigration()
 			logger.Info("Daemon exiting (" + reason + ")")
 			diagnostics.Write(root, "info", "daemon.shutdown", map[string]any{"profile": ctx.Profile, "reason": reason})
 			if sup := srv.supervisor(); sup != nil {
@@ -336,7 +333,7 @@ func RunForeground(ctx *clictx.Context, opts StartOpts) (runErr error) {
 }
 
 type server struct {
-	wakeRecordMigration     func()
+	recordMigrationActive   atomic.Bool
 	recordCache             *data.RecordCache
 	runningShares           sync.Map
 	localeMu                sync.Mutex
@@ -587,9 +584,6 @@ func (s *server) reloadCredentials() (creds.CredentialSet, relay.ApplyResult) {
 	began := time.Now()
 	s.logger.Info(diagnostics.Message("credentials.reload_begin", map[string]any{"profile": s.ctx.Profile}))
 	set := creds.ResolveAPIKeyEntries()
-	if s.wakeRecordMigration != nil {
-		defer s.wakeRecordMigration()
-	}
 	relayResult := relay.ApplyResult{}
 	s.shareMu.Lock()
 	defer s.shareMu.Unlock()
@@ -954,9 +948,9 @@ func (s *server) activityPayload() map[string]any {
 	return map[string]any{"busy": downloads > 0 || requests > 0 || importsBusy, "dataImports": importsBusy, "activeRequests": requests, "recordingDownloads": downloads}
 }
 
-// 更新保护录音与 OSS 导入业务；普通请求计数仅用于状态展示。
+// 更新保护录音、手动迁移与 OSS 导入业务；普通请求计数仅用于状态展示。
 func (s *server) updateIdle(now time.Time) bool {
-	if (s.dataImports != nil && s.dataImports.Busy()) || s.activeRecordingWrites.Load() > 0 || s.activeRecordingDownloads() > 0 {
+	if s.recordMigrationActive.Load() || (s.dataImports != nil && s.dataImports.Busy()) || s.activeRecordingWrites.Load() > 0 || s.activeRecordingDownloads() > 0 {
 		s.lastRecordingActivity.Store(now.UnixNano())
 		return false
 	}

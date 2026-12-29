@@ -3,90 +3,40 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
+	"net/http"
 	"os"
 	"runtime"
-	"sync"
-	"time"
 
 	"github.com/YoooClaw/cli/internal/data"
+	"github.com/YoooClaw/cli/internal/errs"
+	"github.com/YoooClaw/cli/internal/relay"
 )
 
-// Coalesce startup, credential reload and late legacy commits. No goroutine
-// or polling timer survives a completed migration.
-func (s *server) startRecordMigration() func() {
-	if runtime.GOOS != "linux" {
-		return func() {}
+// Only a local operator may publish historical private uploads into Context.
+// Use the daemon's normal store locks and never start a background worker.
+func (s *server) handleRecordMigration(w http.ResponseWriter, r *http.Request, auth authResult, store *data.Store) {
+	if (auth.authKind != "local" && auth.authKind != "gateway-token") ||
+		r.Header.Get("Origin") != "" || r.Header.Get(relay.InternalHTTPHeader) != "" || !isLoopbackRemote(r) {
+		writeJSON(w, 403, errBody(errs.CodeUnauthorized, "Context migration is only available to the local CLI"))
+		return
 	}
-	if s.recordCache == nil {
-		s.recordCache = new(data.RecordCache)
+	dir := recordWorkspaceDir(s.cfg)
+	if runtime.GOOS != "linux" || dir == "" {
+		writeJSON(w, 409, errBody("YOOOCLAW_DATA_MIGRATION_UNAVAILABLE", "Context migration requires an enabled Linux workspace"))
+		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	var timer *time.Timer
-	var running, again bool
-	s.wakeRecordMigration = func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if ctx.Err() != nil || s.recordCache.MigrationComplete() {
-			return
-		}
-		if timer != nil {
-			timer.Stop()
-			timer = nil
-		}
-		if running {
-			again = true
-			return
-		}
-		running = true
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				retry := s.migrateRecords(ctx)
-				mu.Lock()
-				if ctx.Err() == nil && again {
-					again = false
-					mu.Unlock()
-					continue
-				}
-				running = false
-				if ctx.Err() == nil && !retry.IsZero() {
-					timer = time.AfterFunc(max(time.Second, time.Until(retry)), s.wakeRecordMigration)
-				}
-				mu.Unlock()
-				return
-			}
-		}()
+	if !s.recordMigrationActive.CompareAndSwap(false, true) {
+		writeJSON(w, 409, errBody("YOOOCLAW_DATA_MIGRATION_BUSY", "A Context migration is already running"))
+		return
 	}
-	s.wakeRecordMigration()
-	return func() {
-		mu.Lock()
-		cancel()
-		if timer != nil {
-			timer.Stop()
-		}
-		mu.Unlock()
-		wg.Wait()
-	}
-}
-
-func (s *server) migrateRecords(ctx context.Context) time.Time {
+	defer s.recordMigrationActive.Store(false)
 	set := s.snapshotCreds()
-	if len(set.Entries) != 1 {
-		return time.Time{}
+	if len(set.Entries) != 1 || set.Entries[0].Key == "" || set.Entries[0].Label == "" {
+		writeJSON(w, 409, errBody("YOOOCLAW_DATA_MIGRATION_UNAVAILABLE", "Context migration requires exactly one configured account"))
+		return
 	}
 	entry := set.Entries[0]
-	if entry.Label == "" || entry.Key == "" {
-		return time.Time{}
-	}
-	store := s.dataStore()
-	s.bindRecordWorkspace(store, authResult{authKind: "relay-api-key", clientLabel: entry.Label})
-	if store.Workspace == nil || store.Workspace.Identity == "" {
-		return time.Time{}
-	}
+	store.Workspace = &data.Workspace{Dir: dir, Label: entry.Label, Identity: dataIdentity(entry.Label, entry.Key, s.cfg), Cache: s.recordCache}
 	opts := data.RecordMigration{Current: func() bool {
 		entries := s.snapshotCreds().Entries
 		return len(entries) == 1 && entries[0] == entry && store.Workspace.Identity == s.dataImportIdentity(entry.Label)
@@ -98,20 +48,17 @@ func (s *server) migrateRecords(ctx context.Context) time.Time {
 			opts.BoundSince = credentialChangeTime(info)
 		}
 	}
-	result, err := store.MigrateRecords(ctx, opts)
-	if errors.Is(err, context.Canceled) {
-		return time.Time{}
-	}
-	if errors.Is(err, data.ErrMigrationOwnerChanged) {
-		s.logger.Warn("[context-migration] paused: desktop binding changed")
-		return time.Time{}
+	result, err := store.MigrateRecords(r.Context(), opts)
+	if errors.Is(err, data.ErrMigrationOwnerChanged) || errors.Is(err, context.Canceled) {
+		writeJSON(w, 409, errBody("YOOOCLAW_DATA_MIGRATION_INTERRUPTED", "Migration interrupted or workspace owner changed. Check the original account and profile before retrying"))
+		return
 	}
 	if err != nil {
-		s.logger.Warn("[context-migration] paused: workspace binding or index unavailable")
-		return time.Now().Add(5 * time.Minute)
+		writeJSON(w, 500, errBody("YOOOCLAW_DATA_MIGRATION_FAILED", "Cannot migrate records. Check the workspace and data index"))
+		return
 	}
-	if result.Moved+result.Copied+result.Recovered+result.Failed > 0 {
-		s.logger.Info(fmt.Sprintf("[context-migration] moved=%d copied=%d recovered=%d failed=%d reasons=%v", result.Moved, result.Copied, result.Recovered, result.Failed, result.Reasons))
-	}
-	return result.RetryAt
+	writeJSON(w, 200, map[string]any{
+		"ok": result.Status == "completed", "status": result.Status, "moved": result.Moved, "copied": result.Copied,
+		"recovered": result.Recovered, "failed": result.Failed, "reasons": result.Reasons, "queued": result.Queued,
+	})
 }

@@ -213,3 +213,53 @@ func TestOfflineContextReads(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestDataCLIMigrateContext(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		status        int
+		body, errCode string
+	}{
+		{"completed", 200, `{"ok":true,"status":"completed","moved":2}`, ""},
+		{"partial", 200, `{"ok":false,"status":"completed_with_errors","failed":1,"reasons":{"io":1}}`, "YOOOCLAW_DATA_MIGRATION_INCOMPLETE"},
+		{"late", 200, `{"ok":false,"status":"running","queued":1}`, "YOOOCLAW_DATA_MIGRATION_INCOMPLETE"},
+		{"old daemon", 404, `{"ok":false}`, "YOOOCLAW_DATA_MIGRATION_UNSUPPORTED"},
+		{"busy", 409, `{"error":{"code":"YOOOCLAW_DATA_MIGRATION_BUSY","message":"Busy"}}`, "YOOOCLAW_DATA_MIGRATION_BUSY"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox(t)
+			p := paths.For("work")
+			if err := config.Save(p, config.Default(p.Credentials)); err != nil {
+				t.Fatal(err)
+			}
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "POST" || r.URL.Path != "/data/migrate-context" {
+					t.Error(r.Method, r.URL.Path)
+				}
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			}))
+			defer ts.Close()
+			u, _ := url.Parse(ts.URL)
+			port, _ := strconv.Atoi(u.Port())
+			if err := daemon.WriteLock(p, daemon.Lock{PID: os.Getpid(), Bind: "127.0.0.1", Port: port}); err != nil {
+				t.Fatal(err)
+			}
+			out, code := execCLI(t, "--profile", "work", "data", "migrate-context", "--format", "json")
+			m := decode(t, out)
+			if tc.errCode == "" {
+				if code != 0 || m["moved"] != float64(2) {
+					t.Fatal(out)
+				}
+				return
+			}
+			e, _ := m["error"].(map[string]any)
+			if code == 0 || e["code"] != tc.errCode {
+				t.Fatal(out)
+			}
+			if tc.status == 200 && e["summary"] == nil {
+				t.Fatal(out)
+			}
+		})
+	}
+}

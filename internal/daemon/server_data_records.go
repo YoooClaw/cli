@@ -152,7 +152,9 @@ func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
 		}
 	}
 	store.Workspace = &data.Workspace{Dir: dir, Label: a.clientLabel, Cache: s.recordCache, PrivateWrites: len(set.Entries) > 1}
-	if s.wakeRecordMigration != nil && a.scope() != "" {
+	// Legacy UUID reads and upload replays need the owner even when
+	// no migration has been requested in this daemon session.
+	if runtime.GOOS == "linux" && a.scope() != "" {
 		store.Workspace.Identity = s.dataImportIdentity(a.clientLabel)
 	}
 }

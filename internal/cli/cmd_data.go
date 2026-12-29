@@ -31,6 +31,12 @@ func newDataCmd() *cobra.Command {
 	put.Flags().Int64("max-bytes", 0, "Client size limit (defaults to the server setting)")
 	root.AddCommand(put)
 	addDataImportCommands(root)
+	root.AddCommand(&cobra.Command{
+		Use: "migrate-context", Args: cobra.NoArgs,
+		Short: "Move historical App uploads to ~/Context on Linux",
+		Long:  "Move eligible App uploads for the current profile to ~/Context. Requires a running Linux daemon with one account and an enabled workspace. Files become visible in the shared workspace. Rerun to resume interrupted work or retry failed records.",
+		RunE:  run(dataMigrateContext),
+	})
 	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "List saved data and Context files", Long: "List private data and eligible Context files together. Use --source harness-records for App uploads and Context only. Reads work offline.", RunE: run(func(ctx *clictx.Context, c *cobra.Command, _ []string) (any, error) {
 		s, e := localData(ctx, true)
 		if e != nil {

@@ -111,7 +111,7 @@ func TestRecordMigrationMoveAndReplay(t *testing.T) {
 	r := runMigration(t, s)
 	b, _ := os.Stat(file)
 	if !os.SameFile(a, b) || r.Moved+r.Copied != 0 {
-		t.Fatal("restart rewrote completed index", r)
+		t.Fatal("rerun rewrote completed index", r)
 	}
 	if _, err = os.Stat(dest); !os.IsNotExist(err) {
 		t.Fatal("resurrected")
@@ -160,20 +160,39 @@ func TestRecordMigrationSharedAndIndependentFailures(t *testing.T) {
 		t.Fatal("shared inode")
 	}
 	if r := runMigration(t, s); r.Copied+r.Moved != 0 || r.Failed != 2 {
-		t.Fatal("repeated at restart", r)
+		t.Fatal("unexpected retry result", r)
 	}
 	s.Config.QuotaBytes = 1000
-	for id, f := range x.Migration.Failed {
-		if f.Reason == "insufficient_space" {
-			f.RetryAt = time.Now().Add(-time.Minute)
-			x.Migration.Failed[id] = f
-		}
-	}
-	if err = legacy.save(x); err != nil {
-		t.Fatal(err)
-	}
 	if r := runMigration(t, s); r.Moved != 1 || r.Failed != 1 {
 		t.Fatal(r)
+	}
+}
+
+func TestRecordMigrationRetriesOldWorkerFailure(t *testing.T) {
+	legacy, s := migrationStores(t)
+	o := put(t, legacy, []byte("restored"), Metadata{Name: "old.txt", Source: RecordSource}, "owner").Data
+	// Simulate the persisted state of an older daemon waiting for its timer.
+	x, err := legacy.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{
+		"Owner": s.Workspace.Identity, "Label": s.Workspace.Label, "Directory": s.Workspace.Dir,
+		"Status": "completed_with_errors", "Queue": map[string]bool{}, "Pending": map[string]migrationIntent{},
+		"Failed": map[string]any{o.ID: map[string]any{"Reason": "missing", "Attempts": 1, "RetryAt": time.Now().Add(time.Hour)}},
+	}
+	b, err := json.Marshal(map[string]any{"version": x.Version, "objects": x.Objects, "idempotencyKeys": x.Keys, "contextMigrationV1": state})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy.Dir, "index.json"), b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := runMigration(t, s); r.Status != "completed" || r.Moved+r.Copied != 1 || r.Failed != 0 {
+		t.Fatal(r)
+	}
+	if v, err := s.Content(o.ID, "owner", 0, 8); err != nil || v.ContentBase64 != base64.StdEncoding.EncodeToString([]byte("restored")) {
+		t.Fatal(v, err)
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 
 var ErrMigrationOwnerChanged = errors.New("record migration binding changed")
 
-// RecordMigration is run by the desktop daemon, never by a list request.
+// RecordMigration is run only by an explicit local CLI request.
 type RecordMigration struct {
 	// Shared labels alone don't prove ownership of an earlier inline write.
 	BoundSince time.Time
@@ -25,7 +25,8 @@ type RecordMigration struct {
 type MigrationResult struct {
 	Moved, Copied, Recovered, Failed int
 	Reasons                          map[string]int
-	RetryAt                          time.Time
+	Status                           string
+	Queued                           int
 }
 
 type recordMover struct {
@@ -112,7 +113,6 @@ func (m *recordMover) plan() ([]string, error) {
 	if st.complete() {
 		return nil, nil
 	}
-	now := time.Now()
 	ids := make(map[string]bool)
 	for id := range st.Queue {
 		ids[id] = true
@@ -120,11 +120,11 @@ func (m *recordMover) plan() ([]string, error) {
 	for id := range st.Pending {
 		ids[id] = true
 	}
-	for id, f := range st.Failed {
-		if !f.RetryAt.IsZero() && !now.Before(f.RetryAt) {
+	// Each explicit invocation retries unfinished records once, including
+	// failures with a future RetryAt left by the old automatic worker.
+	for id := range st.Failed {
+		if uuidRE.MatchString(id) {
 			ids[id] = true
-		} else {
-			delete(ids, id)
 		}
 	}
 	if len(ids) == 0 {
@@ -183,27 +183,26 @@ func (s *Store) MigrateRecords(ctx context.Context, cfg RecordMigration) (Migrat
 		return m.result, err
 	}
 	st := m.x.Migration
+	m.result.Reasons = map[string]int{}
 	status := "completed"
 	if len(st.Failed) > 0 {
 		status = "completed_with_errors"
 		m.result.Failed = len(st.Failed)
-		m.result.Reasons = map[string]int{}
 		for _, f := range st.Failed {
 			m.result.Reasons[f.Reason]++
-			if !f.RetryAt.IsZero() && (m.result.RetryAt.IsZero() || f.RetryAt.Before(m.result.RetryAt)) {
-				m.result.RetryAt = f.RetryAt
-			}
 		}
 	}
 	if len(st.Queue) > 0 {
 		status = "running"
 	}
+	m.result.Status = status
+	m.result.Queued = len(st.Queue)
 	if st.Status != status {
 		st.Status = status
 		err = m.persist()
 	}
 	if err == nil && m.Workspace.Cache != nil {
-		m.Workspace.Cache.migrated.Store(status == "completed")
+		m.Workspace.Cache.migrated.Store(st.complete())
 	}
 	return m.result, err
 }
@@ -243,7 +242,6 @@ func (m *recordMover) process(id string) error {
 			}
 		}
 		f.Attempts++
-		f.RetryAt = time.Time{}
 		var kind itemFailure
 		if errors.As(err, &kind) {
 			f.Reason = string(kind)
@@ -251,10 +249,6 @@ func (m *recordMover) process(id string) error {
 			f.Reason = "missing"
 		} else {
 			f.Reason = "io"
-		}
-		// Don't keep a worker spinning on corrupt data or ambiguous publication.
-		if kind == insufficient || kind == "" && f.Attempts <= 3 {
-			f.RetryAt = time.Now().Add(time.Minute << min(6, f.Attempts-1))
 		}
 		st.Failed[id] = f
 	} else {
