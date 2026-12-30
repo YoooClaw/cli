@@ -102,10 +102,18 @@ func (s *server) bindLocalShare(w http.ResponseWriter, r *shareintent.Request, k
 func (s *server) shareDataFile(ctx context.Context, w http.ResponseWriter, c shareCloud, store *data.Store, label string, in LocalShare) {
 	o, err := store.Show(in.DataID, label)
 	if err != nil || o.Source != data.RecordSource || o.ClientLabel != label {
-		gatewayErr(w, "NOT_FOUND", "Choose an available file from the current account's upload history")
+		if in.Gateway {
+			recordShareError(w, err, "NOT_FOUND", "Record not found")
+		} else {
+			gatewayErr(w, "NOT_FOUND", "Choose an available file from the current account's upload history")
+		}
 		return
 	}
 	text := o.IsTextRecord()
+	if in.Gateway && o.SizeBytes <= 0 {
+		gatewayErr(w, "CONTENT_INVALID", "Record is empty")
+		return
+	}
 	if len(o.SHA256) != 64 || (!text && (o.Name == "" || filepath.Base(o.Name) != o.Name)) {
 		gatewayErr(w, "CONTENT_INVALID", "Invalid record metadata")
 		return
@@ -116,7 +124,7 @@ func (s *server) shareDataFile(ctx context.Context, w http.ResponseWriter, c sha
 	}
 	f, err := store.OpenLocal(o)
 	if err != nil {
-		gatewayErr(w, "FILE_ACCESS_DENIED", "The selected file changed or is unavailable")
+		recordShareError(w, err, "FILE_ACCESS_DENIED", "The selected file changed or is unavailable")
 		return
 	}
 	if text {
@@ -139,6 +147,12 @@ func (s *server) shareDataFile(ctx context.Context, w http.ResponseWriter, c sha
 		if err != nil {
 			shareGatewayError(w, err)
 			return
+		}
+		if in.Gateway {
+			if _, err := time.Parse(time.RFC3339, receipt.Created); err != nil {
+				shareGatewayError(w, transfercloud.ShareError("SHARE_RESULT_UNKNOWN"))
+				return
+			}
 		}
 		gatewayOK(w, map[string]string{"requestId": receipt.RequestID, "assetId": receipt.ID, "category": "text", "status": "completed", "createdAt": receipt.Created})
 		return

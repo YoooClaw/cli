@@ -18,7 +18,7 @@ import (
 
 const appRecordPageSize = 50
 
-var dataRecordMethods = []string{"data.capabilities", "data.list", "data.get", "data.content", "data.resolve", "data.upload.begin", "data.upload.chunk", "data.upload.status", "data.upload.commit", "data.upload.abort"}
+var dataRecordMethods = []string{"data.capabilities", "data.list", "data.get", "data.share", "data.content", "data.resolve", "data.upload.begin", "data.upload.chunk", "data.upload.status", "data.upload.commit", "data.upload.abort"}
 
 func dataRecordPath(path string) bool {
 	for _, method := range dataRecordMethods {
@@ -32,40 +32,43 @@ func dataRecordPath(path string) bool {
 // Both raw RPC bodies and messageBridge's POST envelope are supported. Bound the
 // outer frame before decoding; the inner operation cannot change HTTP method.
 func decodeDataBody(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
+	if err := parseDataBody(r, out, limit); err != nil {
+		writeDataError(w, err)
+		return false
+	}
+	return true
+}
+
+// data.share uses the gateway error envelope, unlike the data read and write RPCs.
+func parseDataBody(r *http.Request, out any, limit int64) error {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 2*limit+1025))
 	if err != nil || int64(len(raw)) > 2*limit+1024 {
-		writeDataError(w, data.Error("TOO_LARGE", "data request too large"))
-		return false
+		return data.Error("TOO_LARGE", "data request too large")
 	}
 	var probe map[string]json.RawMessage
 	if json.Unmarshal(raw, &probe) != nil {
-		writeDataError(w, data.Error("INVALID_PARAMS", "invalid JSON request"))
-		return false
+		return data.Error("INVALID_PARAMS", "invalid JSON request")
 	}
 	if method, ok := probe["method"]; ok {
 		var m string
 		if len(probe) != 2 || json.Unmarshal(method, &m) != nil || m != "POST" {
-			writeDataError(w, data.Error("INVALID_PARAMS", "expected POST envelope"))
-			return false
+			return data.Error("INVALID_PARAMS", "expected POST envelope")
 		}
 		var body string
 		if json.Unmarshal(probe["body"], &body) != nil {
-			writeDataError(w, data.Error("INVALID_PARAMS", "envelope body must be a JSON string"))
-			return false
+			return data.Error("INVALID_PARAMS", "envelope body must be a JSON string")
 		}
 		raw = []byte(body)
 	}
 	if int64(len(raw)) > limit {
-		writeDataError(w, data.Error("TOO_LARGE", "data request too large"))
-		return false
+		return data.Error("TOO_LARGE", "data request too large")
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err = dec.Decode(out); err != nil || dec.Decode(new(any)) != io.EOF || string(bytes.TrimSpace(raw)) == "null" {
-		writeDataError(w, data.Error("INVALID_PARAMS", "invalid data request fields"))
-		return false
+		return data.Error("INVALID_PARAMS", "invalid data request fields")
 	}
-	return true
+	return nil
 }
 
 // App records may omit capturedAt or send an unparsable device time. Keep
@@ -160,6 +163,10 @@ func (s *server) bindRecordWorkspace(store *data.Store, a authResult) {
 func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a authResult) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
+		if r.URL.Path == "/gateway/data.share" {
+			gatewayErr(w, "INVALID_PARAMS", "Expected a POST request")
+			return
+		}
 		writeDataError(w, data.Error("NOT_FOUND", "endpoint not found"))
 		return
 	}
@@ -176,6 +183,8 @@ func (s *server) handleDataRecords(w http.ResponseWriter, r *http.Request, a aut
 		return o, e
 	}
 	switch method {
+	case "data.share":
+		s.handleDataShare(w, r, a, store)
 	case "data.capabilities":
 		var body struct{}
 		if !decodeDataBody(w, r, &body, 4096) {
