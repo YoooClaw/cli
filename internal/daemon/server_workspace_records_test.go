@@ -38,13 +38,17 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 		return call("data.list", map[string]any{"source": data.RecordSource, "limit": 1, "query": query, "cursor": cursor})
 	}
 	get := func(id string) map[string]any { return call("data.get", map[string]string{"id": id}) }
-	// Without the daemon migration worker a gateway request alone never moves data.
+	// Linux includes legacy records in reads, but a gateway request never moves them.
 	old, err := s.dataStore().Put(strings.NewReader("private"), data.Metadata{Source: data.RecordSource, Name: "old.txt"}, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list("", "")["items"].([]any)) != 0 {
-		t.Fatal("old records were imported")
+	legacyCount := 0
+	if runtime.GOOS == "linux" {
+		legacyCount = 1
+	}
+	if len(list("", "")["items"].([]any)) != legacyCount {
+		t.Fatal("unexpected legacy record visibility")
 	}
 	if _, err = os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -101,7 +105,7 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 		t.Fatal(web)
 	}
 	page := call("data.list", map[string]string{"source": data.RecordSource})
-	want := 4
+	want := 4 + legacyCount
 	if runtime.GOOS != "windows" {
 		want++
 	}

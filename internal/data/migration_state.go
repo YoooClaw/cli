@@ -25,7 +25,6 @@ type migrationFailure struct {
 	Phase    string
 	Reason   string
 	Attempts int
-	RetryAt  time.Time `json:",omitzero"`
 }
 
 type fileIdentity struct{ Device, Inode uint64 }

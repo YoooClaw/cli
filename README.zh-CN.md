@@ -755,6 +755,8 @@ yc data gc
 
 启用工作区的所有 profile（包括 `test` 和 `prod`）与 Thread 共用同一个 `~/Context`，能读到彼此写入的普通文件。各 profile 单独保存元数据。当前激活的 Key 能递归查询和分享普通文件，包括隐藏文件和指向工作区内部文件的软链接。配置多个 Key 时，新上传的记录写入各账号的私有库，其他 Key 只能查自己的私有记录。无影云电脑默认启用工作区，其他电脑可在对应 profile 设置 `data.contextRecords=true`。
 
+Linux 上如需将历史 APP 上传记录搬入各 profile 共用的 `~/Context`，可手动运行 [`yc data migrate-context`](docs/design/data-records-context-migration.md)。要求本机 daemon 正在运行、已启用工作区且仅配置一个账号。升级和重启不会自动迁移，中断或部分失败后可重跑。原文件未变时仍可用旧 UUID 读取。
+
 检索支持 `--type/--tag/--source/--client/--from/--to/--query/--limit/--cursor`，重复标签为 AND；时间是包含边界的 RFC3339，纯日期表示 UTC 零点。已绑定工作区时，默认列表合并私有库和 Context 文件，搜索匹配元数据和最多 2 KiB 的预览。指定 `--source harness-records` 时，按标题、附件名或文本消息正文搜索上传记录。APP 默认每页 50 条，单页最多 50 条。请求更多时仍按 50 条分页。本机列表支持更大的 `--limit`。两端的响应接近 2 MiB 时也会分页，使用 `nextCursor` 继续，保持过滤条件不变。
 
 默认配置：`data.maxObjectBytes=33554432`（32 MiB，硬上限 64 MiB），`data.maxInlineBytes=524288`（Relay 解码后 512 KiB），`data.quotaBytes=1073741824`（1 GiB），`data.retentionDays=null`（永久保留）。正数 retention 在启动和写入时按创建时间清理。配额按去重后的磁盘 blob 统计；删除对象后需 GC 回收无引用 blob。

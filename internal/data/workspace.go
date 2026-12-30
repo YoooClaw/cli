@@ -28,7 +28,7 @@ var (
 // Workspace is bound to one authorized desktop owner. Only records use
 // this directory. Generic objects, uploads in progress and receipts stay private.
 type Workspace struct {
-	// Nonempty only for a bound desktop with automatic legacy migration.
+	// Binds legacy UUID reads, receipt replays and manual migration to the owner.
 	Identity      string
 	Dir           string
 	Label         string

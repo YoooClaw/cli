@@ -19,12 +19,12 @@ Other keys only see their own private records. Generic data and OSS imports
 keep their private storage. The profile setting `data.contextRecords` overrides
 host detection only. Use `false` to disable or `true` to test in an isolated home.
 
-On Linux the daemon [migrates eligible private APP records](data-records-context-migration.md)
-in the background. Send the source filter on every Context list request.
-During migration the list includes authorized private records that have yet
-to move. A failed item does not block the rest. Previously issued UUIDs
-continue to work for unchanged migrated files under the original authorization.
-The daemon resumes unfinished work after a restart and skips completed batches.
+On Linux, an operator can run [`yc data migrate-context`](data-records-context-migration.md)
+to move eligible private App uploads into Context. Startup and API requests never
+start or resume migration. Send the source filter on every Context list request.
+Lists include authorized private records before and during migration. Previously
+issued UUIDs continue to work for unchanged files under the original authorization.
+Rerun the command to resume interrupted work or retry failed records.
 
 - Scan regular files recursively, including hidden files and file links with
   targets inside the workspace. Skip directory links and staging files.
