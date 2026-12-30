@@ -61,13 +61,17 @@ type ShareList struct {
 	More  bool        `json:"more,omitempty"`
 }
 
-// Bound untrusted JSON independently of the sizes of individual assets.
+// Bound receipts and list pages. Asset detail carries the complete shared text.
 const maxShareResponseBytes = 64 << 20
 
 func decodeShareResponse(body io.Reader, out any) bool {
-	r := &io.LimitedReader{R: body, N: maxShareResponseBytes + 1}
-	dec := json.NewDecoder(r)
-	return dec.Decode(out) == nil && dec.Decode(new(any)) == io.EOF && r.N > 0
+	var bounded *io.LimitedReader
+	if _, detail := out.(*shareAsset); !detail {
+		bounded = &io.LimitedReader{R: body, N: maxShareResponseBytes + 1}
+		body = bounded
+	}
+	dec := json.NewDecoder(body)
+	return dec.Decode(out) == nil && dec.Decode(new(any)) == io.EOF && (bounded == nil || bounded.N > 0)
 }
 
 func badShareResponse() error {

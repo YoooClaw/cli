@@ -197,6 +197,44 @@ for such sinks is a frontend concern; bounded RPC transport does not guarantee
 that every host can save a multi-GiB file. A small supported image may be decoded
 for preview; HTML/SVG/scripts must not be executed as page content.
 
+## Share a saved record
+
+Look for `data.share` in `data.capabilities.methods`. Use the connection that
+returned the record from `data.list` with `source: "harness-records"`. Send one
+`POST /gateway/data.share` per item. A messageBridge request uses the path
+`gateway/data.share` and a single JSON encoding of the following payload.
+
+```json
+{
+  "requestId": "550e8400-e29b-41d4-a716-000000000501",
+  "dataId": "634aa672-4d93-44fa-86bc-01fa4f389db3",
+  "shareScope": "members",
+  "shareTo": ["mem_001a279af1d70e87fbb057fb9d1f3b4f5"]
+}
+```
+
+Use the opaque record ID from `items[].id`. For `members`, send 1–100 member
+IDs. For `organization`, omit `shareTo`. The daemon resolves the record and
+account locally. Paths, credentials, content and `all` are invalid here.
+
+- Text records send the full nonblank UTF-8 body. Success
+  returns `requestId`, `category: "text"`, `status: "completed"`, `assetId`
+  and `createdAt`.
+- Images and attachments, including named `.txt` files, use the background
+  upload workflow for nonempty files. Only `requestId` and `status` are returned.
+  Poll `GET /pixiu/app/v1/share-tasks/{requestId}` until `completed` or `failed`.
+  A successful file task supplies `asset_id`.
+
+Pixiu can limit file bytes and UTF-8 text bytes separately. Both are uncapped
+by default. A configured size rejection returns `SHARE_REJECTED`. Record import
+and local storage quotas are separate.
+
+Sharing leaves the original record in place. Check `ok` even on HTTP 200.
+A business failure carries `error.code` in the Gateway format. Retry an
+uncertain result with the same UUID and inputs. An intentional new share
+needs a new UUID. On `REQUEST_CONFLICT`, check the original request before
+sending again.
+
 ## Chunked upload
 
 | Method | Parameters | Meaning |

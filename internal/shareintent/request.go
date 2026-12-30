@@ -1,5 +1,4 @@
-// Package shareintent binds a CLI share retry to the same local account,
-// content and recipients. The App has its own request ID lifecycle.
+// Package shareintent binds share retries to the original account, content and recipients.
 package shareintent
 
 import (
@@ -13,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/YoooClaw/cli/internal/errs"
 	"github.com/YoooClaw/cli/internal/fsutil"
@@ -20,6 +20,8 @@ import (
 )
 
 type Request struct {
+	// Gateway retries carry the same UUID without the CLI's explicit retry flag.
+	Gateway    bool                  `json:"-"`
 	RequestID  string                `json:"requestId"`
 	Owner      string                `json:"owner"`
 	Targets    transfercloud.Targets `json:"targets"`
@@ -80,6 +82,11 @@ func (r *Request) Validate() error {
 // Bind writes only a digest. A changed account, source or recipient must not
 // turn a retry into a second share. Never overwrite a previous request.
 func (r Request) Bind(state, kind string, snapshot ...string) error {
+	if r.Gateway {
+		// Validate sorts and deduplicates in place. Keep the wire request intact.
+		r.Targets.To = slices.Clone(r.Targets.To)
+		r.RequestID = strings.ToLower(r.RequestID) // only the local lookup is case-insensitive
+	}
 	if err := r.Validate(); err != nil {
 		return err
 	}
@@ -89,6 +96,9 @@ func (r Request) Bind(state, kind string, snapshot ...string) error {
 	}
 	digest := sha256.Sum256(raw)
 	dir := filepath.Join(state, "share-requests")
+	if r.Gateway {
+		return r.bindGateway(dir, hex.EncodeToString(digest[:]))
+	}
 	name := filepath.Join(dir, r.RequestID)
 	if r.Retry {
 		stored, err := os.ReadFile(name)
@@ -108,6 +118,28 @@ func (r Request) Bind(state, kind string, snapshot ...string) error {
 	_, err = f.WriteString(hex.EncodeToString(digest[:]))
 	if closeErr := f.Close(); err != nil || closeErr != nil {
 		return storage
+	}
+	return nil
+}
+
+// The daemon is the sole writer for its profile. Serialize only the local
+// read/create pair, never the RPC or upload. Different accounts may reuse a UUID.
+var gatewayMu sync.Mutex
+
+func (r Request) bindGateway(dir, digest string) error {
+	key := sha256.Sum256([]byte(r.Owner + "\x00" + r.RequestID))
+	name := filepath.Join(dir, "gateway", hex.EncodeToString(key[:]))
+	gatewayMu.Lock()
+	defer gatewayMu.Unlock()
+	stored, err := os.ReadFile(name)
+	if err == nil {
+		if string(stored) != digest {
+			return errs.New("REQUEST_CONFLICT", "This requestId was used with a different record, content or recipients")
+		}
+		return nil
+	}
+	if !os.IsNotExist(err) || fsutil.WriteAtomic(name, []byte(digest), fsutil.SecretFileMode) != nil {
+		return errs.New("STORAGE_UNAVAILABLE", "Cannot save this share for retry")
 	}
 	return nil
 }
